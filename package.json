@@ -1,0 +1,61 @@
+{
+  "name": "gestion-mesas",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "desktop:build": "node build-desktop.js",
+    "desktop:pack": "npm run desktop:build && electron-builder --win msi"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/s3-request-presigner": "^3.1188.0",
+    "jose": "^6.2.3",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "lucide-react": "^1.21.0",
+    "mongodb": "^7.3.0",
+    "next": "16.2.9",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "electron": "^43.1.0",
+    "electron-builder": "^26.15.3",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.9",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  },
+  "main": "main.js",
+  "build": {
+    "appId": "com.nasty.gestionmesas",
+    "productName": "GestionDeMesas",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "build/icon.ico",
+      ".next/standalone/**/*",
+      ".env",
+      ".env.local"
+    ],
+    "win": {
+      "target": [
+        "msi"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "asar": false
+  }
+}

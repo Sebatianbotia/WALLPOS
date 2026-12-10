@@ -1,0 +1,47 @@
+import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
+import { ordenesService } from "@/services/ordenes.service";
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAuth("tomar_pedidos");
+  if (auth.errorResponse) return auth.errorResponse;
+
+  try {
+    const { id } = await params;
+    const body = await request.json();
+    const resultado = ordenesService.agregarItems(id, body?.items);
+    return NextResponse.json(resultado, { status: 200 });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error?.message || "Error al agregar productos a la orden." },
+      { status: 400 }
+    );
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAuth("tomar_pedidos");
+  if (auth.errorResponse) return auth.errorResponse;
+
+  try {
+    const { id } = await params;
+    const body = await request.json();
+    const orden = ordenesService.actualizarItem(id, body?.itemId, {
+      cantidad: body?.cantidad,
+      notas: body?.notas,
+      cancelar: body?.cancelar,
+    });
+    return NextResponse.json(orden, { status: 200 });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error?.message || "Error al actualizar ítem de la orden." },
+      { status: 400 }
+    );
+  }
+}

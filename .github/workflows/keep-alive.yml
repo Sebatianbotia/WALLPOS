@@ -1,0 +1,28 @@
+name: Keep Alive (16:30 - 23:00 COT)
+
+on:
+  schedule:
+    # 16:30 - 23:00 America/Bogota (UTC-5) = 21:30 - 04:00 UTC
+    - cron: "*/7 21-23,0-4 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping en horario de servicio con intervalo aleatorio
+        run: |
+          HORA=$(TZ=America/Bogota date +%H%M)
+          if [ "$HORA" -lt 1630 ] || [ "$HORA" -gt 2300 ]; then
+            echo "Fuera de horario ($HORA COT). Omitiendo ping."
+            exit 0
+          fi
+
+          # Espera aleatoria entre 0 y 360 segundos (intervalo efectivo ~5-13 min)
+          DELAY=$((RANDOM % 361))
+          echo "Esperando ${DELAY}s antes del ping ($HORA COT)..."
+          sleep "$DELAY"
+
+          URL="${{ vars.KEEPALIVE_URL || 'https://wallpos.zowlwebdesign.com/login' }}"
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$URL" || echo "000")
+          echo "Ping a $URL -> HTTP $STATUS"

@@ -1,0 +1,49 @@
+import { NextResponse } from "next/server";
+import { restoreBackupFromR2, isR2Configured } from "@/lib/r2";
+
+/**
+ * POST /api/respaldo/nube/restaurar
+ * Descarga y restaura un respaldo específico desde Cloudflare R2 previa validación estricta.
+ */
+export async function POST(request: Request) {
+  try {
+    if (!isR2Configured()) {
+      return NextResponse.json(
+        { error: "El respaldo en la nube (R2) no está configurado." },
+        { status: 400 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    const key = body && typeof body === "object" ? (body as { key?: unknown }).key : null;
+
+    if (typeof key !== "string" || !key.trim()) {
+      return NextResponse.json(
+        { error: "Debes especificar el archivo de respaldo a restaurar." },
+        { status: 400 }
+      );
+    }
+
+    const result = await restoreBackupFromR2(key.trim());
+
+    return NextResponse.json(
+      {
+        mensaje: "Respaldo de la nube restaurado correctamente.",
+        configuracionComanda: result.restored.configuracionComanda,
+        resumen: result.resumen,
+      },
+      { status: 200 }
+    );
+  } catch (error: any) {
+    console.error("[POST /api/respaldo/nube/restaurar]", error);
+    const msg = error?.message || "No se pudo restaurar el respaldo desde la nube.";
+    const status =
+      msg.includes("inválido") ||
+      msg.includes("inválida") ||
+      msg.includes("respaldo válido") ||
+      msg.includes("excede")
+        ? 400
+        : 502;
+    return NextResponse.json({ error: msg }, { status });
+  }
+}

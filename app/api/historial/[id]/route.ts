@@ -1,0 +1,76 @@
+import { NextResponse } from "next/server";
+import { readDb, writeDb } from "@/lib/localdb";
+
+// ─────────────────────────────────────────
+// GET /api/historial/[id]
+// ─────────────────────────────────────────
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+
+    if (!id) {
+      return NextResponse.json({ error: "ID inválido." }, { status: 400 });
+    }
+
+    const db = readDb();
+    const mesa = db.historial.find(m => m._id === id);
+
+    if (!mesa) {
+      return NextResponse.json(
+        { error: "Registro de historial no encontrado." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(mesa, { status: 200 });
+  } catch (error) {
+    console.error("[GET /api/historial/[id]]", error);
+    return NextResponse.json(
+      { error: "Error al obtener el registro." },
+      { status: 500 }
+    );
+  }
+}
+
+// ─────────────────────────────────────────
+// DELETE /api/historial/[id]
+// ─────────────────────────────────────────
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+
+    if (!id) {
+      return NextResponse.json({ error: "ID inválido." }, { status: 400 });
+    }
+
+    const db = readDb();
+    const initialLength = db.historial.length;
+    db.historial = db.historial.filter(m => m._id !== id);
+
+    if (db.historial.length === initialLength) {
+      return NextResponse.json(
+        { error: "Registro no encontrado." },
+        { status: 404 }
+      );
+    }
+
+    writeDb(db);
+
+    return NextResponse.json(
+      { message: "Registro eliminado del historial correctamente." },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error("[DELETE /api/historial/[id]]", error);
+    return NextResponse.json(
+      { error: "Error al eliminar el registro." },
+      { status: 500 }
+    );
+  }
+}

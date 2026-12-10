@@ -1,0 +1,30 @@
+import { NextResponse } from "next/server";
+import { cajaService } from "@/services/caja.service";
+
+// DELETE /api/caja/[id] → Elimina un movimiento manual de caja
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const ok = cajaService.eliminarMovimiento(id);
+
+    if (!ok) {
+      return NextResponse.json(
+        { error: "Movimiento no encontrado." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(
+      { mensaje: "Movimiento eliminado correctamente." },
+      { status: 200 }
+    );
+  } catch (error: any) {
+    console.error("[DELETE /api/caja/[id]]", error);
+    const msg = error?.message || "Error al eliminar el movimiento.";
+    const status = msg.includes("Registro de Ventas") ? 400 : 500;
+    return NextResponse.json({ error: msg }, { status });
+  }
+}

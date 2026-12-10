@@ -1,0 +1,366 @@
+export type RolUsuario = "admin" | "cajero" | "mesero" | "cocina";
+
+export interface Usuario {
+  _id: string;
+  nombre: string;
+  username: string;
+  passwordHash: string;
+  rol: RolUsuario;
+  activo: boolean;
+  creadoEn: string;
+}
+
+export type UsuarioPublico = Omit<Usuario, "passwordHash">;
+
+export interface SesionUsuario {
+  _id: string;
+  usuarioId: string;
+  username: string;
+  nombre: string;
+  rol: RolUsuario;
+  dispositivo?: string;
+  creadaAt: string;
+  ultimoAcceso: string;
+  activa: boolean;
+}
+
+export interface GrupoAcompanante {
+  _id: string;
+  nombre: string; // ej: "Sirope", "Perlas Explosivas", "Borde"
+  opciones: string[]; // ej: ["Maracuyá", "Fresa", "Mora"]
+}
+
+export interface AcompananteSeleccionado {
+  grupo: string; // ej: "Sirope"
+  opcion: string; // ej: "Maracuyá"
+}
+
+export type AreaPreparacion = "cocina" | "bar" | "postres" | "general";
+
+export interface CategoriaProducto {
+  _id: string;
+  nombre: string;
+  color?: string;
+  orden: number;
+}
+
+export interface Producto {
+  _id: string;
+  nombre: string;
+  precio: number;
+  descripcion?: string;
+  categoriaId?: string;
+  areaPreparacion?: AreaPreparacion;
+  disponible?: boolean; // Control simple de disponibilidad diaria (sin inventario/stock)
+  gruposAcompanantes?: string[]; // IDs de GrupoAcompanante asignados a este producto
+}
+
+export interface ZonaMesa {
+  _id: string;
+  nombre: string;
+  orden: number;
+}
+
+export type TipoElementoPlano =
+  | "caja"
+  | "entrada"
+  | "cocina"
+  | "barra"
+  | "banos"
+  | "muro";
+
+export interface ElementoPlano {
+  _id: string;
+  tipo: TipoElementoPlano;
+  etiqueta: string;
+  zonaId: string;
+  posX: number;
+  posY: number;
+  ancho: number;
+  alto: number;
+}
+
+export type EstadoMesa = "libre" | "ocupada" | "cuenta_pedida" | "reservada";
+
+export interface Mesa {
+  _id: string;
+  nombre: string;
+  zonaId: string;
+  capacidad?: number;
+  posX?: number;
+  posY?: number;
+  ancho?: number;
+  alto?: number;
+  estado: EstadoMesa;
+  ordenActualId?: string | null;
+  meseroId?: string;
+  meseroNombre?: string;
+  comensales?: number;
+  horaApertura?: string | null;
+}
+
+export type EstadoCocinaItem =
+  | "pendiente"
+  | "preparando"
+  | "listo"
+  | "entregado"
+  | "cancelado";
+
+export interface ItemOrden {
+  itemId: string;
+  idProducto: string;
+  nombre: string;
+  precioUnitario: number;
+  cantidad: number;
+  subtotal: number;
+  acompanantes?: AcompananteSeleccionado[];
+  notas?: string;
+  areaPreparacion: AreaPreparacion;
+  estadoCocina: EstadoCocinaItem;
+  ronda: number;
+  enviadoCocinaAt: string;
+  listoAt?: string;
+}
+
+export type TipoServicio = "mesa" | "llevar" | "domicilio";
+
+export type EstadoOrden = "abierta" | "cuenta_pedida" | "pagada" | "cancelada";
+
+export interface OrdenMesa {
+  _id: string;
+  codigo: string;
+  tipoServicio: TipoServicio;
+  mesaId?: string;
+  mesaNombre?: string;
+  zonaNombre?: string;
+  meseroId?: string;
+  meseroNombre?: string;
+  cliente?: string;
+  comensales?: number;
+  estado: EstadoOrden;
+  items: ItemOrden[];
+  rondaActual: number;
+  subtotal: number;
+  descuento: number;
+  propina: number;
+  total: number;
+  notas?: string;
+  creadaAt: string;
+  actualizadaAt: string;
+  cerradaAt?: string;
+}
+
+export interface ItemVenta {
+  idProducto: string;
+  nombre: string;
+  precioUnitario: number;
+  cantidad: number;
+  subtotal: number;
+  acompanantes?: AcompananteSeleccionado[];
+  notas?: string;
+}
+
+export type MetodoPago =
+  | "efectivo"
+  | "tarjeta"
+  | "transferencia"
+  | "nequi_daviplata"
+  | "mixto"
+  | "otro";
+
+export interface PagoParcial {
+  metodoPago: Exclude<MetodoPago, "mixto">;
+  monto: number;
+}
+
+export interface Venta {
+  _id: string;
+  codigo: string;
+  fechaHora: string; // ISO string
+  cliente?: string;
+  metodoPago: MetodoPago;
+  items: ItemVenta[];
+  subtotal?: number;
+  descuento?: number;
+  propina?: number;
+  total: number;
+  notas?: string;
+  ordenId?: string;
+  tipoServicio?: TipoServicio;
+  mesaId?: string;
+  mesaNombre?: string;
+  meseroNombre?: string;
+  cajeroNombre?: string;
+  comensales?: number;
+  pagos?: PagoParcial[];
+}
+
+export interface ConfiguracionComanda {
+  activada: boolean;
+  nombreImpresora: string; // Vacío para predeterminada del sistema
+  anchoPapel: "80mm" | "58mm";
+  incluirPrecios: boolean;
+  tamanoFuente: "normal" | "grande" | "compacto";
+  tituloComanda: string;
+  cortarPapel: boolean;
+  copias: number;
+  imprimirFacturaAlCobrar?: boolean;
+  incluirPropinaEnFactura?: boolean;
+  rolImpresionComanda?: "cajero" | "admin";
+  nombreNegocio?: string;
+}
+
+export interface ConfiguracionRestaurante {
+  moduloCocinaActivo: boolean;
+  propinaSugeridaPct: number;
+}
+
+export type TipoMovimientoCaja = "ingreso" | "egreso";
+
+export type OrigenMovimientoCaja = "venta" | "manual";
+
+export interface MovimientoCaja {
+  _id: string;
+  fechaHora: string; // ISO string
+  tipo: TipoMovimientoCaja;
+  origen: OrigenMovimientoCaja;
+  monto: number;
+  motivo: string;
+  metodoPago?: MetodoPago;
+  ventaId?: string;
+  ventaCodigo?: string;
+  usuarioNombre?: string;
+  notas?: string;
+}
+
+export interface DbSchema {
+  usuarios?: Usuario[];
+  sesiones?: SesionUsuario[];
+  categorias?: CategoriaProducto[];
+  productos: Producto[];
+  ventas: Venta[];
+  gruposAcompanantes: GrupoAcompanante[];
+  configuracionComanda?: ConfiguracionComanda;
+  configuracionRestaurante?: ConfiguracionRestaurante;
+  movimientosCaja?: MovimientoCaja[];
+  zonas?: ZonaMesa[];
+  mesas: Mesa[];
+  elementosPlano?: ElementoPlano[];
+  ordenes?: OrdenMesa[];
+  historial: any[];
+}
+
+export type PeriodoFiltro = "hoy" | "ayer" | "semana" | "mes" | "rango" | "todos";
+
+export interface FiltrosVentas {
+  periodo?: PeriodoFiltro;
+  fechaInicio?: string;
+  fechaFin?: string;
+  busqueda?: string;
+  metodoPago?: string;
+}
+
+export interface MetricasVentas {
+  totalRecaudado: number;
+  totalVentas: number;
+  ticketPromedio: number;
+  productosVendidos: number;
+}
+
+export interface FiltrosCaja {
+  periodo?: PeriodoFiltro;
+  fechaInicio?: string;
+  fechaFin?: string;
+  tipo?: TipoMovimientoCaja | "todos";
+  origen?: OrigenMovimientoCaja | "todos";
+  metodoPago?: string;
+  busqueda?: string;
+}
+
+export interface MetricasCaja {
+  totalIngresos: number;
+  totalIngresosEfectivo: number;
+  totalIngresosTransferencia: number;
+  totalEgresos: number;
+  gananciaNeta: number;
+  efectivoEnCaja: number;
+  totalMovimientos: number;
+}
+
+export interface CloudSyncState {
+  lastModifiedAt: string | null;
+  lastSyncedAt: string | null;
+  lastSyncedHash: string | null;
+  lastBackupKey: string | null;
+  lastError: string | null;
+}
+
+export interface CloudBackupFile {
+  key: string;
+  label: string;
+  lastModified: string;
+  sizeBytes: number;
+  esReciente: boolean;
+}
+
+export interface CloudBackupStatus {
+  configured: boolean;
+  pendingSync: boolean;
+  lastModifiedAt: string | null;
+  lastSyncedAt: string | null;
+  lastBackupKey: string | null;
+  lastError: string | null;
+}
+
+export interface ProductoObsequio {
+  _id: string;
+  nombre: string;
+  descripcion?: string;
+  categoria?: string;
+  precio: number; // 0 = gratuito
+  disponible: boolean;
+  createdAt: string;
+}
+
+export interface ConfiguracionObsequioProducto {
+  idProducto: string;
+  nombre: string;
+  precioNormal: number;
+  precioEspecial: number;
+  activo: boolean;
+}
+
+export interface ItemObsequio {
+  idProducto: string;
+  nombre: string;
+  precioNormal: number;
+  precioEspecial: number;
+  cantidad: number;
+  subtotal: number;
+  esGratuito: boolean;
+}
+
+export interface RegistroObsequio {
+  _id: string;
+  codigo: string;
+  fechaHora: string;
+  beneficiario: string;
+  motivo: string;
+  metodoPago: MetodoPago | "cortesia";
+  items: ItemObsequio[];
+  total: number;
+  valorComercial: number;
+  ahorroTotal: number;
+  cantidadGratuitos: number;
+  cantidadEspeciales: number;
+  creadoPor?: string;
+}
+
+export interface MetricasObsequios {
+  totalRegistros: number;
+  productosGratuitosEntregados: number;
+  productosEspecialesEntregados: number;
+  totalProductosEntregados: number;
+  totalRecaudado: number;
+  valorComercialRegalado: number;
+}
