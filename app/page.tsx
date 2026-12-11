@@ -16,7 +16,8 @@ import {
   ChevronUp,
   ChevronDown,
 } from "lucide-react";
-import { Producto, MetodoPago, Venta, GrupoAcompanante, AcompananteSeleccionado, ConfiguracionComanda, CategoriaProducto, TipoServicio } from "@/types";
+import { Producto, MetodoPago, Venta, GrupoAcompanante, AcompananteSeleccionado, ConfiguracionComanda, CategoriaProducto, TipoServicio, ReglaDescuento } from "@/types";
+import { esDescuentoVigenteHoy, calcularMontoDescuento } from "@/lib/descuentos";
 import { formatearMoneda, formatearFechaHora } from "@/lib/formatters";
 import {
   CONFIG_COMANDA_DEFECTO,
@@ -72,6 +73,21 @@ export default function PuntoDeVenta() {
   const [notas, setNotas] = useState("");
   const [procesandoVenta, setProcesandoVenta] = useState(false);
   const [ordenMovilAbierta, setOrdenMovilAbierta] = useState(false);
+  const [descuento, setDescuento] = useState<number>(0);
+  const [tipoDescuentoManual, setTipoDescuentoManual] = useState<"monto" | "porcentaje">("monto");
+  const [descuentoPctInput, setDescuentoPctInput] = useState<number>(0);
+  const [descuentosHoy, setDescuentosHoy] = useState<ReglaDescuento[]>([]);
+
+  useEffect(() => {
+    fetch("/api/configuracion/restaurante", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.descuentos)) {
+          setDescuentosHoy(d.descuentos.filter((reg: ReglaDescuento) => esDescuentoVigenteHoy(reg)));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Modal de Personalización de Acompañantes
   const [personalizando, setPersonalizando] = useState<EstadoPersonalizacion | null>(null);
@@ -227,12 +243,20 @@ export default function PuntoDeVenta() {
     setCarrito([]);
     setCliente("");
     setNotas("");
+    setDescuento(0);
+    setTipoDescuentoManual("monto");
+    setDescuentoPctInput(0);
   }
 
   // Totales
-  const totalVenta = useMemo(() => {
+  const subtotalVenta = useMemo(() => {
     return carrito.reduce((sum, item) => sum + item.producto.precio * item.cantidad, 0);
   }, [carrito]);
+
+  const totalVenta = useMemo(() => {
+    const desc = Math.max(0, Math.min(subtotalVenta, descuento));
+    return Math.max(0, subtotalVenta - desc);
+  }, [subtotalVenta, descuento]);
 
   const cantidadTotalItems = useMemo(() => {
     return carrito.reduce((sum, item) => sum + item.cantidad, 0);
@@ -248,6 +272,7 @@ export default function PuntoDeVenta() {
         tipoServicio,
         cliente: cliente.trim() || (tipoServicio === "domicilio" ? "Domicilio" : "Para Llevar"),
         metodoPago,
+        descuento,
         notas: notas.trim(),
         items: carrito.map((item) => ({
           idProducto: item.producto._id,
@@ -746,6 +771,103 @@ export default function PuntoDeVenta() {
 
           {/* Totales y Botón de Venta */}
           <div className="pt-4 space-y-3">
+            {puedeCobrar && (
+              <div className="space-y-2.5">
+                {descuentosHoy.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] text-zinc-400">Descuentos vigentes hoy</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {descuentosHoy.map((d) => {
+                        const montoCalc = calcularMontoDescuento(subtotalVenta, d);
+                        const activo = descuento === montoCalc && montoCalc > 0;
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => setDescuento(activo ? 0 : montoCalc)}
+                            className={`px-2 py-1 rounded-lg text-[11px] border transition-colors ${
+                              activo
+                                ? "bg-amber-500/20 border-amber-500 text-amber-300 font-semibold"
+                                : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-zinc-600"
+                            }`}
+                          >
+                            {d.nombre} ({d.tipo === "porcentaje" ? `-${d.valor}%` : `-${formatearMoneda(d.valor)}`})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] text-zinc-400">Descuento independiente</label>
+                    <div className="inline-flex rounded border border-zinc-800 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTipoDescuentoManual("monto");
+                          setDescuentoPctInput(0);
+                        }}
+                        className={`px-1.5 py-0.5 text-[10px] ${
+                          tipoDescuentoManual === "monto"
+                            ? "bg-zinc-200 text-zinc-950 font-semibold"
+                            : "bg-zinc-950 text-zinc-400"
+                        }`}
+                      >
+                        $
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTipoDescuentoManual("porcentaje");
+                          const pct =
+                            subtotalVenta > 0 ? Math.round((descuento / subtotalVenta) * 100) : 0;
+                          setDescuentoPctInput(pct);
+                        }}
+                        className={`px-1.5 py-0.5 text-[10px] ${
+                          tipoDescuentoManual === "porcentaje"
+                            ? "bg-zinc-200 text-zinc-950 font-semibold"
+                            : "bg-zinc-950 text-zinc-400"
+                        }`}
+                      >
+                        %
+                      </button>
+                    </div>
+                  </div>
+                  {tipoDescuentoManual === "monto" ? (
+                    <input
+                      type="number"
+                      min={0}
+                      value={descuento}
+                      onChange={(e) => setDescuento(Math.max(0, Number(e.target.value) || 0))}
+                      placeholder="0"
+                      className="w-full h-9 bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-xs text-zinc-100"
+                    />
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={descuentoPctInput}
+                        onChange={(e) => {
+                          const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                          setDescuentoPctInput(pct);
+                          setDescuento(Math.round((subtotalVenta * pct) / 100));
+                        }}
+                        placeholder="0"
+                        className="w-full h-9 bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-xs text-zinc-100"
+                      />
+                      <span className="text-[11px] text-amber-400 shrink-0 tabular-nums">
+                        -{formatearMoneda(descuento)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="flex items-baseline justify-between">
               <span className="text-xs text-zinc-400">Total a Pagar</span>
               <span className="text-2xl font-semibold tabular-nums text-emerald-400">

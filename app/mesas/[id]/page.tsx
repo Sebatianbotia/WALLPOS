@@ -30,7 +30,9 @@ import {
   OrdenMesa,
   PagoParcial,
   Producto,
+  ReglaDescuento,
 } from "@/types";
+import { esDescuentoVigenteHoy, calcularMontoDescuento } from "@/lib/descuentos";
 import { formatearMoneda } from "@/lib/formatters";
 import {
   CONFIG_COMANDA_DEFECTO,
@@ -100,6 +102,8 @@ export default function MesaDetallePage({
   const [modalCobrar, setModalCobrar] = useState(false);
   const [metodoPago, setMetodoPago] = useState<MetodoPago>("efectivo");
   const [descuento, setDescuento] = useState<number>(0);
+  const [tipoDescuentoManual, setTipoDescuentoManual] = useState<"monto" | "porcentaje">("monto");
+  const [descuentoPctInput, setDescuentoPctInput] = useState<number>(0);
   const [propina, setPropina] = useState<number>(0);
   const [montoRecibido, setMontoRecibido] = useState<number>(0);
   const [pagosMixtos, setPagosMixtos] = useState<PagoParcial[]>([
@@ -108,6 +112,18 @@ export default function MesaDetallePage({
   ]);
   const [cobrando, setCobrando] = useState(false);
   const [ordenMovilAbierta, setOrdenMovilAbierta] = useState(false);
+  const [descuentosHoy, setDescuentosHoy] = useState<ReglaDescuento[]>([]);
+
+  useEffect(() => {
+    fetch("/api/configuracion/restaurante", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.descuentos)) {
+          setDescuentosHoy(d.descuentos.filter((reg: ReglaDescuento) => esDescuentoVigenteHoy(reg)));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const cargarOrdenMesa = useCallback(async () => {
     try {
@@ -913,6 +929,8 @@ export default function MesaDetallePage({
                     const sub = orden?.subtotal || 0;
                     const propSug = Math.round((sub * propinaSugeridaPct) / 100);
                     setDescuento(0);
+                    setTipoDescuentoManual("monto");
+                    setDescuentoPctInput(0);
                     setPropina(propSug);
                     setMetodoPago("efectivo");
                     setMontoRecibido(0);
@@ -1099,16 +1117,96 @@ export default function MesaDetallePage({
               </button>
             </div>
 
+            {descuentosHoy.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-zinc-400">Descuentos especiales vigentes hoy</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {descuentosHoy.map((d) => {
+                    const montoCalc = calcularMontoDescuento(orden?.subtotal || 0, d);
+                    const activo = descuento === montoCalc && montoCalc > 0;
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setDescuento(activo ? 0 : montoCalc)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors ${
+                          activo
+                            ? "bg-amber-500/20 border-amber-500 text-amber-300 font-semibold"
+                            : "bg-zinc-950 border-zinc-800 text-zinc-300 hover:border-zinc-600"
+                        }`}
+                      >
+                        {d.nombre} ({d.tipo === "porcentaje" ? `-${d.valor}%` : `-${formatearMoneda(d.valor)}`})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-[11px] text-zinc-400 block mb-1">Descuento</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={descuento}
-                  onChange={(e) => setDescuento(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full h-9 bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-xs text-zinc-100"
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] text-zinc-400">Descuento independiente</label>
+                  <div className="inline-flex rounded border border-zinc-800 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTipoDescuentoManual("monto");
+                        setDescuentoPctInput(0);
+                      }}
+                      className={`px-1.5 py-0.5 text-[10px] ${
+                        tipoDescuentoManual === "monto"
+                          ? "bg-zinc-200 text-zinc-950 font-semibold"
+                          : "bg-zinc-950 text-zinc-400"
+                      }`}
+                    >
+                      $
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTipoDescuentoManual("porcentaje");
+                        const sub = orden?.subtotal || 0;
+                        const pct = sub > 0 ? Math.round((descuento / sub) * 100) : 0;
+                        setDescuentoPctInput(pct);
+                      }}
+                      className={`px-1.5 py-0.5 text-[10px] ${
+                        tipoDescuentoManual === "porcentaje"
+                          ? "bg-zinc-200 text-zinc-950 font-semibold"
+                          : "bg-zinc-950 text-zinc-400"
+                      }`}
+                    >
+                      %
+                    </button>
+                  </div>
+                </div>
+                {tipoDescuentoManual === "monto" ? (
+                  <input
+                    type="number"
+                    min={0}
+                    value={descuento}
+                    onChange={(e) => setDescuento(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full h-9 bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-xs text-zinc-100"
+                  />
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={descuentoPctInput}
+                      onChange={(e) => {
+                        const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                        setDescuentoPctInput(pct);
+                        setDescuento(Math.round(((orden?.subtotal || 0) * pct) / 100));
+                      }}
+                      className="w-full h-9 bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-xs text-zinc-100"
+                    />
+                    <span className="text-[11px] text-amber-400 shrink-0 tabular-nums">
+                      -{formatearMoneda(descuento)}
+                    </span>
+                  </div>
+                )}
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">

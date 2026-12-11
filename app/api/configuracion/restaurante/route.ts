@@ -27,6 +27,20 @@ export async function PUT(request: Request) {
         ? Number(body.propinaSugeridaPct)
         : actual.propinaSugeridaPct;
 
+    const descuentosRaw = Array.isArray(body?.descuentos)
+      ? body.descuentos.map((d: any) => ({
+          id: String(d.id || crypto.randomUUID()),
+          nombre: String(d.nombre || "Descuento").trim(),
+          tipo: d.tipo === "monto_fijo" ? ("monto_fijo" as const) : ("porcentaje" as const),
+          valor: Math.max(0, Number(d.valor) || 0),
+          diasSemana: Array.isArray(d.diasSemana)
+            ? d.diasSemana.map((n: any) => Number(n)).filter((n: number) => n >= 0 && n <= 6)
+            : [],
+          fechaEspecial: d.fechaEspecial ? String(d.fechaEspecial).trim() : "",
+          activo: Boolean(d.activo),
+        }))
+      : actual.descuentos || [];
+
     db.configuracionRestaurante = {
       moduloCocinaActivo:
         body?.moduloCocinaActivo !== undefined
@@ -35,6 +49,7 @@ export async function PUT(request: Request) {
       propinaSugeridaPct: Number.isFinite(propinaRaw)
         ? Math.max(0, Math.min(100, propinaRaw))
         : actual.propinaSugeridaPct,
+      descuentos: descuentosRaw,
     };
     writeDb(db);
     return NextResponse.json(db.configuracionRestaurante, { status: 200 });

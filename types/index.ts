@@ -210,9 +210,20 @@ export interface ConfiguracionComanda {
   nombreNegocio?: string;
 }
 
+export interface ReglaDescuento {
+  id: string;
+  nombre: string;
+  tipo: "porcentaje" | "monto_fijo";
+  valor: number;
+  diasSemana?: number[]; // 0=Dom .. 6=Sáb
+  fechaEspecial?: string; // YYYY-MM-DD
+  activo: boolean;
+}
+
 export interface ConfiguracionRestaurante {
   moduloCocinaActivo: boolean;
   propinaSugeridaPct: number;
+  descuentos?: ReglaDescuento[];
 }
 
 export type TipoMovimientoCaja = "ingreso" | "egreso";

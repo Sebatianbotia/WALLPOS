@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { ConfiguracionComanda, CloudBackupStatus, CloudBackupFile } from "@/types";
+import { ConfiguracionComanda, CloudBackupStatus, CloudBackupFile, ReglaDescuento } from "@/types";
+import { DIAS_SEMANA_CORTOS } from "@/lib/descuentos";
 import UsuariosRolesPanel from "@/components/UsuariosRolesPanel";
 import { useAuth } from "@/components/AuthProvider";
 import {
@@ -44,10 +45,45 @@ export default function PaginaConfiguracion() {
   const [pestana, setPestana] = useState<"operacion" | "usuarios" | "respaldo" | "comandas">("operacion");
   const [guardandoOperacion, setGuardandoOperacion] = useState(false);
   const [propinaPctInput, setPropinaPctInput] = useState<string>("10");
+  const [descuentos, setDescuentos] = useState<ReglaDescuento[]>([]);
+  const [descNombre, setDescNombre] = useState("");
+  const [descTipo, setDescTipo] = useState<"porcentaje" | "monto_fijo">("porcentaje");
+  const [descValor, setDescValor] = useState<string>("10");
+  const [descDias, setDescDias] = useState<number[]>([]);
+  const [descFecha, setDescFecha] = useState("");
 
   useEffect(() => {
     setPropinaPctInput(String(propinaSugeridaPct ?? 10));
   }, [propinaSugeridaPct]);
+
+  useEffect(() => {
+    fetch("/api/configuracion/restaurante", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.descuentos)) {
+          setDescuentos(d.descuentos);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function guardarListaDescuentos(nuevaLista: ReglaDescuento[]) {
+    setGuardandoOperacion(true);
+    try {
+      const res = await fetch("/api/configuracion/restaurante", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ descuentos: nuevaLista }),
+      });
+      if (!res.ok) throw new Error("No se pudo guardar descuentos");
+      const data = await res.json();
+      setDescuentos(data.descuentos || nuevaLista);
+    } catch {
+      setErrorMsg("Error al guardar los descuentos.");
+    } finally {
+      setGuardandoOperacion(false);
+    }
+  }
 
   // Estado Respaldo
   const [metadata, setMetadata] = useState<MetadataRespaldo | null>(null);
@@ -1192,6 +1228,169 @@ export default function PaginaConfiguracion() {
                   Guardar
                 </button>
               </div>
+            </section>
+
+            {/* Descuentos para días especiales */}
+            <section className="py-6 border-t border-zinc-800/70 space-y-4">
+              <div>
+                <h3 className="text-sm font-medium text-zinc-100">
+                  Descuentos para Días Especiales
+                </h3>
+                <p className="text-xs text-zinc-500 mt-1">
+                  Configura promociones por día de la semana (ej. Miércoles) o una fecha específica para aplicarlas al cobrar.
+                </p>
+              </div>
+
+              <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-4 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    value={descNombre}
+                    onChange={(e) => setDescNombre(e.target.value)}
+                    placeholder="Nombre (ej: Miércoles 15%)"
+                    className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-100"
+                  />
+                  <select
+                    value={descTipo}
+                    onChange={(e) =>
+                      setDescTipo(e.target.value as "porcentaje" | "monto_fijo")
+                    }
+                    className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-100"
+                  >
+                    <option value="porcentaje">Porcentaje (%)</option>
+                    <option value="monto_fijo">Monto fijo ($)</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    value={descValor}
+                    onChange={(e) => setDescValor(e.target.value)}
+                    placeholder={descTipo === "porcentaje" ? "Ej: 15" : "Ej: 5000"}
+                    className="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-100"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-zinc-400 mr-1">Días:</span>
+                    {DIAS_SEMANA_CORTOS.map((dia) => {
+                      const sel = descDias.includes(dia.id);
+                      return (
+                        <button
+                          key={dia.id}
+                          type="button"
+                          onClick={() =>
+                            setDescDias((prev) =>
+                              sel ? prev.filter((x) => x !== dia.id) : [...prev, dia.id]
+                            )
+                          }
+                          className={`px-2 py-1 rounded text-[11px] border ${
+                            sel
+                              ? "bg-zinc-100 text-zinc-950 border-zinc-100 font-semibold"
+                              : "bg-zinc-950 text-zinc-400 border-zinc-800"
+                          }`}
+                        >
+                          {dia.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-zinc-400">Fecha especial:</span>
+                    <input
+                      type="date"
+                      value={descFecha}
+                      onChange={(e) => setDescFecha(e.target.value)}
+                      className="bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1 text-xs text-zinc-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={!descNombre.trim() || guardandoOperacion}
+                    onClick={async () => {
+                      const val = Math.max(0, Number(descValor) || 0);
+                      const nuevo: ReglaDescuento = {
+                        id: crypto.randomUUID(),
+                        nombre: descNombre.trim(),
+                        tipo: descTipo,
+                        valor: val,
+                        diasSemana: descDias,
+                        fechaEspecial: descFecha || "",
+                        activo: true,
+                      };
+                      await guardarListaDescuentos([...descuentos, nuevo]);
+                      setDescNombre("");
+                      setDescValor("10");
+                      setDescDias([]);
+                      setDescFecha("");
+                    }}
+                    className="h-8 px-4 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold disabled:opacity-40"
+                  >
+                    + Agregar Descuento
+                  </button>
+                </div>
+              </div>
+
+              {descuentos.length > 0 && (
+                <div className="divide-y divide-zinc-800/70 border border-zinc-800 rounded-xl overflow-hidden">
+                  {descuentos.map((d) => (
+                    <div
+                      key={d.id}
+                      className="px-4 py-3 bg-zinc-900/30 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-medium text-zinc-100">
+                          {d.nombre}{" "}
+                          <span className="text-amber-400 font-semibold">
+                            ({d.tipo === "porcentaje" ? `${d.valor}%` : `$${d.valor.toLocaleString("es-CO")}`})
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          {d.fechaEspecial
+                            ? `Fecha: ${d.fechaEspecial}`
+                            : d.diasSemana && d.diasSemana.length > 0
+                            ? `Días: ${DIAS_SEMANA_CORTOS.filter((x) => d.diasSemana?.includes(x.id))
+                                .map((x) => x.label)
+                                .join(", ")}`
+                            : "Todos los días"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            guardarListaDescuentos(
+                              descuentos.map((x) =>
+                                x.id === d.id ? { ...x, activo: !x.activo } : x
+                              )
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded text-[11px] border ${
+                            d.activo
+                              ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+                              : "bg-zinc-950 border-zinc-800 text-zinc-500"
+                          }`}
+                        >
+                          {d.activo ? "Activo" : "Inactivo"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            guardarListaDescuentos(descuentos.filter((x) => x.id !== d.id))
+                          }
+                          className="px-2 py-1 rounded text-[11px] text-red-400 hover:bg-red-500/10"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         )}
