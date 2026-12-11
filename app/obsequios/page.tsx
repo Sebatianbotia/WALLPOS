@@ -17,6 +17,8 @@ import {
   RotateCcw,
   Printer,
   Pencil,
+  ChevronUp,
+  ChevronDown,
 } from "lucide-react";
 import {
   ProductoObsequio,
@@ -65,6 +67,7 @@ export default function PaginaObsequios() {
   const [motivo, setMotivo] = useState("");
   const [metodoPago, setMetodoPago] = useState<MetodoPago>("efectivo");
   const [registrando, setRegistrando] = useState(false);
+  const [ordenMovilAbierta, setOrdenMovilAbierta] = useState(false);
 
   // Registros y estadísticas
   const [registros, setRegistros] = useState<RegistroObsequio[]>([]);
@@ -314,7 +317,7 @@ export default function PaginaObsequios() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-zinc-100 p-4 md:p-6">
+    <div className="min-h-screen bg-[#0a0a0a] text-zinc-100 p-4 pb-36 md:p-6 lg:pb-6">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Encabezado */}
         <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-zinc-800/80 pb-5">
@@ -466,9 +469,54 @@ export default function PaginaObsequios() {
               )}
             </div>
 
-            {/* Carrito de Obsequio */}
-            <div className="lg:col-span-5">
-              <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-4 space-y-4 sticky top-4">
+            {/* Carrito de Obsequio (5 cols en desktop, desplegable hacia arriba en móvil) */}
+            <div className="fixed bottom-[64px] left-0 right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl lg:static lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5">
+              {/* Barra inferior siempre visible en móvil */}
+              <button
+                type="button"
+                onClick={() => setOrdenMovilAbierta((prev) => !prev)}
+                className="lg:hidden w-full px-4 py-4 flex items-center justify-between gap-3 text-left"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-zinc-100">
+                      Detalle del Obsequio
+                    </span>
+                    {carrito.length > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[11px] font-semibold">
+                        {carrito.reduce((s, i) => s + i.cantidad, 0)} ítem(s)
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-zinc-400 truncate mt-0.5">
+                    Total{" "}
+                    <span className={totalCarrito === 0 ? "text-emerald-400 font-semibold" : "text-amber-400 font-semibold"}>
+                      {totalCarrito === 0 ? "Gratuito ($0)" : formatearMoneda(totalCarrito)}
+                    </span>
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-800 text-zinc-100 text-xs font-semibold shrink-0">
+                  {ordenMovilAbierta ? (
+                    <>
+                      <span>Ocultar</span>
+                      <ChevronDown className="w-4 h-4" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Ver Obsequio</span>
+                      <ChevronUp className="w-4 h-4" />
+                    </>
+                  )}
+                </span>
+              </button>
+
+              <div
+                className={`${
+                  ordenMovilAbierta
+                    ? "max-h-[78vh] overflow-y-auto px-4 pb-6 pt-3 border-t border-zinc-800/70"
+                    : "hidden"
+                } lg:block lg:bg-zinc-900/60 lg:border lg:border-zinc-800/80 lg:rounded-xl lg:p-4 lg:max-h-none lg:overflow-visible space-y-4 lg:sticky lg:top-4`}
+              >
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-zinc-100">
                     Detalle del Obsequio ({carrito.reduce((s, i) => s + i.cantidad, 0)})
