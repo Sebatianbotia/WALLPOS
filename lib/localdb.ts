@@ -175,7 +175,7 @@ function normalizeDbData(raw: Record<string, any>): { data: DbSchema; changed: b
   }
 
   // Normalizar mesas (soporta migración desde esquema antiguo sin zonaId/capacidad)
-  if (!Array.isArray(raw.mesas) || data.mesas.length === 0) {
+  if (!Array.isArray(raw.mesas)) {
     data.mesas = MESAS_DEFECTO;
     needsSave = true;
   } else {
