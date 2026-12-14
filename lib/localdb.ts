@@ -77,13 +77,13 @@ const ACOMPANANTES_DEFECTO: GrupoAcompanante[] = [
   },
 ];
 
-const CATEGORIAS_DEFECTO: CategoriaProducto[] = [
-  { _id: "cat-entradas", nombre: "Entradas", color: "amber", orden: 1 },
-  { _id: "cat-fuertes", nombre: "Platos Fuertes", color: "indigo", orden: 2 },
-  { _id: "cat-bebidas", nombre: "Bebidas", color: "cyan", orden: 3 },
-  { _id: "cat-postres", nombre: "Postres", color: "pink", orden: 4 },
-  { _id: "cat-adicionales", nombre: "Adicionales", color: "zinc", orden: 5 },
-];
+const DEFAULT_CATEGORY_IDS = new Set([
+  "cat-entradas",
+  "cat-fuertes",
+  "cat-bebidas",
+  "cat-postres",
+  "cat-adicionales",
+]);
 
 const ZONAS_DEFECTO: ZonaMesa[] = [
   { _id: "zona-salon", nombre: "Salón Principal", orden: 1 },
@@ -114,22 +114,25 @@ function normalizeDbData(raw: Record<string, any>): { data: DbSchema; changed: b
     gruposAcompanantes: Array.isArray(raw.gruposAcompanantes) ? raw.gruposAcompanantes : [],
     configuracionComanda:
       raw.configuracionComanda &&
-      typeof raw.configuracionComanda === "object" &&
-      !Array.isArray(raw.configuracionComanda)
+        typeof raw.configuracionComanda === "object" &&
+        !Array.isArray(raw.configuracionComanda)
         ? raw.configuracionComanda
         : undefined,
     configuracionRestaurante:
       raw.configuracionRestaurante &&
-      typeof raw.configuracionRestaurante === "object" &&
-      !Array.isArray(raw.configuracionRestaurante)
+        typeof raw.configuracionRestaurante === "object" &&
+        !Array.isArray(raw.configuracionRestaurante)
         ? {
-            moduloCocinaActivo: Boolean(raw.configuracionRestaurante.moduloCocinaActivo),
-            propinaSugeridaPct:
-              typeof raw.configuracionRestaurante.propinaSugeridaPct === "number" &&
+          moduloCocinaActivo: Boolean(raw.configuracionRestaurante.moduloCocinaActivo),
+          propinaSugeridaPct:
+            typeof raw.configuracionRestaurante.propinaSugeridaPct === "number" &&
               Number.isFinite(raw.configuracionRestaurante.propinaSugeridaPct)
-                ? Math.max(0, Math.min(100, raw.configuracionRestaurante.propinaSugeridaPct))
-                : 10,
-          }
+              ? Math.max(0, Math.min(100, raw.configuracionRestaurante.propinaSugeridaPct))
+              : 10,
+          descuentos: Array.isArray(raw.configuracionRestaurante.descuentos)
+            ? raw.configuracionRestaurante.descuentos
+            : [],
+        }
         : undefined,
     movimientosCaja: Array.isArray(raw.movimientosCaja) ? raw.movimientosCaja : undefined,
     zonas: Array.isArray(raw.zonas) ? (raw.zonas as ZonaMesa[]) : [],
@@ -164,9 +167,18 @@ function normalizeDbData(raw: Record<string, any>): { data: DbSchema; changed: b
     needsSave = true;
   }
 
-  if (!Array.isArray(raw.categorias) || data.categorias!.length === 0) {
-    data.categorias = CATEGORIAS_DEFECTO;
+  if (!Array.isArray(raw.categorias)) {
+    data.categorias = [];
     needsSave = true;
+  } else {
+    const usedCatIds = new Set(data.productos.map((p) => p.categoriaId).filter(Boolean));
+    const filteredCats = data.categorias!.filter(
+      (c) => !(DEFAULT_CATEGORY_IDS.has(c._id) && !usedCatIds.has(c._id))
+    );
+    if (filteredCats.length !== data.categorias!.length) {
+      data.categorias = filteredCats;
+      needsSave = true;
+    }
   }
 
   if (!Array.isArray(raw.zonas) || data.zonas!.length === 0) {
@@ -227,12 +239,12 @@ function normalizeDbData(raw: Record<string, any>): { data: DbSchema; changed: b
       data.ventas = data.historial.map((h: any, idx: number) => {
         const items = Array.isArray(h.productosAgregados)
           ? h.productosAgregados.map((p: any) => ({
-              idProducto: p.idProducto || generateId(),
-              nombre: p.nombre || "Producto",
-              precioUnitario: p.precio || 0,
-              cantidad: p.cantidad || 1,
-              subtotal: (p.precio || 0) * (p.cantidad || 1),
-            }))
+            idProducto: p.idProducto || generateId(),
+            nombre: p.nombre || "Producto",
+            precioUnitario: p.precio || 0,
+            cantidad: p.cantidad || 1,
+            subtotal: (p.precio || 0) * (p.cantidad || 1),
+          }))
           : [];
 
         return {
@@ -257,9 +269,8 @@ function normalizeDbData(raw: Record<string, any>): { data: DbSchema; changed: b
         tipo: "ingreso",
         origen: "venta",
         monto: v.total || 0,
-        motivo: `Venta ${v.codigo || ""}${
-          v.cliente && v.cliente !== "Consumidor Final" ? ` (${v.cliente})` : ""
-        }`.trim(),
+        motivo: `Venta ${v.codigo || ""}${v.cliente && v.cliente !== "Consumidor Final" ? ` (${v.cliente})` : ""
+          }`.trim(),
         metodoPago: v.metodoPago || "efectivo",
         ventaId: v._id,
         ventaCodigo: v.codigo,
@@ -278,7 +289,7 @@ export function readDb(): DbSchema {
     const initialData: DbSchema = {
       usuarios: [],
       sesiones: [],
-      categorias: CATEGORIAS_DEFECTO,
+      categorias: [],
       productos: [],
       ventas: [],
       gruposAcompanantes: ACOMPANANTES_DEFECTO,
@@ -308,7 +319,7 @@ export function readDb(): DbSchema {
     console.error("Error reading database file:", error);
     return {
       usuarios: [],
-      categorias: CATEGORIAS_DEFECTO,
+      categorias: [],
       productos: [],
       ventas: [],
       gruposAcompanantes: ACOMPANANTES_DEFECTO,

@@ -690,12 +690,15 @@ export default function MesaDetallePage({
                 </button>
               </div>
 
-              <div className="divide-y divide-amber-500/15 max-h-48 overflow-y-auto">
+              <div className="space-y-2 max-h-48 overflow-y-auto">
                 {pendientes.map((p) => (
-                  <div key={p.itemKey} className="py-2 space-y-1.5 text-xs">
+                  <div
+                    key={p.itemKey}
+                    className="rounded-xl bg-zinc-900/75 border border-amber-500/25 border-l-2 border-l-amber-400/80 px-3 py-2 space-y-1.5 text-xs"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium text-zinc-100 truncate">{p.producto.nombre}</p>
+                        <p className="text-[13px] font-semibold text-white truncate">{p.producto.nombre}</p>
                         {p.acompanantes.length > 0 && (
                           <p className="text-[11px] text-zinc-400">
                             {p.acompanantes.map((a) => `${a.grupo}: ${a.opcion}`).join(" · ")}
@@ -817,7 +820,7 @@ export default function MesaDetallePage({
               )}
             </div>
 
-            <div className="divide-y divide-zinc-800/60 max-h-[280px] overflow-y-auto">
+            <div className="space-y-2 max-h-[280px] overflow-y-auto">
               {itemsActivos.length === 0 ? (
                 <p className="py-8 text-center text-xs text-zinc-500">
                   Aún no hay productos cargados en esta mesa.
@@ -826,13 +829,16 @@ export default function MesaDetallePage({
                 itemsActivos.map((item) => {
                   const badge = ESTADO_COCINA_BADGE[item.estadoCocina] || ESTADO_COCINA_BADGE.pendiente;
                   return (
-                    <div key={item.itemId} className="py-2.5 flex items-start justify-between gap-2">
+                    <div
+                      key={item.itemId}
+                      className="rounded-xl bg-zinc-900/75 border border-zinc-800/90 border-l-2 border-l-indigo-400/70 px-3 py-2.5 flex items-start justify-between gap-2"
+                    >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-semibold text-zinc-200 tabular-nums">
+                          <span className="text-xs font-bold text-indigo-300 tabular-nums">
                             {item.cantidad}x
                           </span>
-                          <span className="text-xs font-medium text-zinc-100 truncate">
+                          <span className="text-[13px] font-semibold text-white truncate">
                             {item.nombre}
                           </span>
                           {moduloCocinaActivo && (

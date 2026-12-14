@@ -1,0 +1,715 @@
+"use client";
+
+import { useState, useEffect, useCallback, useMemo } from "react";
+import {
+  Printer,
+  Receipt,
+  Eye,
+  DollarSign,
+  RotateCcw,
+  Loader2,
+  X,
+  Search,
+  ShoppingBag,
+  Truck,
+} from "lucide-react";
+import { MetodoPago, Venta } from "@/types";
+import { formatearMoneda, formatearFechaHora } from "@/lib/formatters";
+import {
+  obtenerConfiguracionComanda,
+  imprimirComanda,
+  encolarImpresionComandaVenta,
+} from "@/lib/impresionComanda";
+import { useAuth } from "@/components/AuthProvider";
+
+export interface PedidoLlevarItem {
+  itemId: string;
+  idProducto: string;
+  nombre: string;
+  precioUnitario: number;
+  cantidad: number;
+  subtotal: number;
+  acompanantes?: { grupo: string; opcion: string }[];
+  notas?: string;
+}
+
+export interface PedidoLlevarResumen {
+  _id: string;
+  ordenId: string;
+  ventaId?: string;
+  codigo: string;
+  codigoOrden: string;
+  tipoServicio: "llevar" | "domicilio";
+  cliente: string;
+  notas?: string;
+  estado: "abierta" | "cuenta_pedida" | "pagada";
+  fechaHora: string;
+  items: PedidoLlevarItem[];
+  subtotal: number;
+  descuento: number;
+  propina: number;
+  total: number;
+  metodoPago?: MetodoPago;
+  meseroNombre?: string;
+  cajeroNombre?: string;
+}
+
+interface Props {
+  onCobroExitoso?: () => void;
+  onPendientesChange?: (count: number) => void;
+}
+
+export default function PedidosParaLlevarPanel({
+  onCobroExitoso,
+  onPendientesChange,
+}: Props) {
+  const { user } = useAuth();
+  const [pedidos, setPedidos] = useState<PedidoLlevarResumen[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [filtroEstado, setFiltroEstado] = useState<"todos" | "pendientes" | "pagadas">("todos");
+  const [busqueda, setBusqueda] = useState("");
+  const [pedidoDetalle, setPedidoDetalle] = useState<PedidoLlevarResumen | null>(null);
+  const [pedidoCobrar, setPedidoCobrar] = useState<PedidoLlevarResumen | null>(null);
+
+  // Estado cobro modal
+  const [metodoPago, setMetodoPago] = useState<MetodoPago>("efectivo");
+  const [montoRecibido, setMontoRecibido] = useState<number>(0);
+  const [descuentoTipo, setDescuentoTipo] = useState<"monto" | "porcentaje">("monto");
+  const [descuentoValor, setDescuentoValor] = useState<number>(0);
+  const [cobrando, setCobrando] = useState(false);
+
+  const cargarPedidos = useCallback(async () => {
+    setCargando(true);
+    try {
+      const res = await fetch("/api/ordenes?scope=llevar_caja", {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const lista: PedidoLlevarResumen[] = Array.isArray(data?.pedidos)
+          ? data.pedidos
+          : [];
+        setPedidos(lista);
+        onPendientesChange?.(lista.filter((p) => p.estado !== "pagada").length);
+      }
+    } catch (err) {
+      console.error("Error al cargar pedidos para llevar:", err);
+    } finally {
+      setCargando(false);
+    }
+  }, [onPendientesChange]);
+
+  useEffect(() => {
+    cargarPedidos();
+  }, [cargarPedidos]);
+
+  const pedidosFiltrados = useMemo(() => {
+    return pedidos.filter((p) => {
+      if (filtroEstado === "pendientes" && p.estado === "pagada") return false;
+      if (filtroEstado === "pagadas" && p.estado !== "pagada") return false;
+      if (busqueda.trim()) {
+        const q = busqueda.toLowerCase();
+        const match =
+          p.codigo.toLowerCase().includes(q) ||
+          p.codigoOrden.toLowerCase().includes(q) ||
+          p.cliente.toLowerCase().includes(q) ||
+          (p.notas || "").toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [pedidos, filtroEstado, busqueda]);
+
+  const pendientesCount = useMemo(
+    () => pedidos.filter((p) => p.estado !== "pagada").length,
+    [pedidos]
+  );
+
+  function aVentaVirtual(p: PedidoLlevarResumen, incluirNotasItem: boolean): Venta {
+    return {
+      _id: p.ventaId || p._id,
+      codigo: p.codigo,
+      fechaHora: p.fechaHora,
+      cliente: p.cliente,
+      metodoPago: p.metodoPago || "efectivo",
+      subtotal: p.subtotal,
+      descuento: p.descuento,
+      propina: p.propina,
+      total: p.total,
+      notas: p.notas,
+      tipoServicio: p.tipoServicio,
+      items: (p.items || []).map((it) => ({
+        idProducto: it.idProducto,
+        nombre:
+          incluirNotasItem && it.notas ? `${it.nombre} (${it.notas})` : it.nombre,
+        precioUnitario: it.precioUnitario,
+        cantidad: it.cantidad,
+        subtotal: it.subtotal,
+        acompanantes: it.acompanantes,
+        notas: it.notas,
+      })),
+    };
+  }
+
+  async function manejarImprimirFactura(p: PedidoLlevarResumen) {
+    const cfg = await obtenerConfiguracionComanda();
+    const venta = aVentaVirtual(p, false);
+    await imprimirComanda(venta, {
+      ...cfg,
+      tituloComanda: "FACTURA DE VENTA",
+      incluirPrecios: true,
+    });
+  }
+
+  async function manejarReimprimirComandaCocina(p: PedidoLlevarResumen) {
+    const cfg = await obtenerConfiguracionComanda();
+    const venta = aVentaVirtual(p, true);
+    const cfgCocina = {
+      ...cfg,
+      tituloComanda:
+        cfg.tituloComanda &&
+        cfg.tituloComanda !== "FACTURA DE VENTA" &&
+        cfg.tituloComanda !== "CUENTA DE MESA"
+          ? cfg.tituloComanda
+          : "COMANDA DE COCINA",
+      incluirPrecios: false,
+    };
+    const rolImpresion = cfg.rolImpresionComanda || "cajero";
+    if (user?.rol && user.rol !== rolImpresion) {
+      await encolarImpresionComandaVenta(
+        venta,
+        cfgCocina,
+        user.nombre || "Admin"
+      );
+      alert("Comanda enviada a la cola de impresión de Caja.");
+    } else {
+      await imprimirComanda(venta, cfgCocina);
+    }
+  }
+
+  function abrirCobro(p: PedidoLlevarResumen) {
+    setPedidoCobrar(p);
+    setMetodoPago("efectivo");
+    setMontoRecibido(0);
+    setDescuentoTipo("monto");
+    setDescuentoValor(p.descuento || 0);
+  }
+
+  const descuentoCalculado = useMemo(() => {
+    if (!pedidoCobrar) return 0;
+    if (descuentoValor <= 0) return 0;
+    if (descuentoTipo === "porcentaje") {
+      return Math.round(
+        (pedidoCobrar.subtotal * Math.min(100, descuentoValor)) / 100
+      );
+    }
+    return Math.min(pedidoCobrar.subtotal, Math.round(descuentoValor));
+  }, [pedidoCobrar, descuentoTipo, descuentoValor]);
+
+  const totalCobrar = useMemo(() => {
+    if (!pedidoCobrar) return 0;
+    return Math.max(0, pedidoCobrar.subtotal - descuentoCalculado);
+  }, [pedidoCobrar, descuentoCalculado]);
+
+  const vuelto = useMemo(() => {
+    if (metodoPago !== "efectivo") return 0;
+    return Math.max(0, montoRecibido - totalCobrar);
+  }, [metodoPago, montoRecibido, totalCobrar]);
+
+  async function confirmarCobro() {
+    if (!pedidoCobrar || cobrando) return;
+    if (metodoPago === "efectivo" && montoRecibido < totalCobrar) {
+      alert("El monto recibido en efectivo debe ser mayor o igual al total a cobrar.");
+      return;
+    }
+
+    setCobrando(true);
+    try {
+      const res = await fetch(`/api/ordenes/${pedidoCobrar.ordenId}/cobrar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          metodoPago,
+          descuento: descuentoCalculado,
+          propina: 0,
+          cliente: pedidoCobrar.cliente,
+          notas: pedidoCobrar.notas,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.error || "No se pudo cobrar el pedido.");
+      }
+      const data = await res.json();
+      const ventaCreada: Venta = data.venta;
+
+      const cfg = await obtenerConfiguracionComanda();
+      if (cfg.imprimirFacturaAlCobrar && ventaCreada) {
+        await imprimirComanda(
+          {
+            ...ventaCreada,
+            ...(metodoPago === "efectivo"
+              ? { montoRecibido, vuelto }
+              : {}),
+          } as Venta,
+          {
+            ...cfg,
+            tituloComanda: "FACTURA DE VENTA",
+            incluirPrecios: true,
+          }
+        );
+      }
+
+      setPedidoCobrar(null);
+      await cargarPedidos();
+      onCobroExitoso?.();
+    } catch (err: any) {
+      alert(err?.message || "Error al cobrar pedido.");
+    } finally {
+      setCobrando(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Barra superior filtros */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: "todos", label: `Todos (${pedidos.length})` },
+            { id: "pendientes", label: `Pendientes (${pendientesCount})` },
+            {
+              id: "pagadas",
+              label: `Cobrados (${pedidos.length - pendientesCount})`,
+            },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() =>
+                setFiltroEstado(tab.id as "todos" | "pendientes" | "pagadas")
+              }
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                filtroEstado === tab.id
+                  ? "bg-zinc-100 text-zinc-950"
+                  : "bg-zinc-900/70 text-zinc-400 hover:text-zinc-200 border border-zinc-800"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-64">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar cliente, código o nota..."
+              className="w-full h-9 pl-9 pr-3 bg-zinc-900/60 border border-zinc-800 rounded-lg text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={cargarPedidos}
+            disabled={cargando}
+            className="h-9 px-3 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 hover:text-white inline-flex items-center gap-1.5"
+            title="Actualizar lista"
+          >
+            <RotateCcw className={`w-3.5 h-3.5 ${cargando ? "animate-spin" : ""}`} />
+            <span className="hidden sm:inline">Actualizar</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Lista de pedidos */}
+      {cargando ? (
+        <div className="py-12 flex items-center justify-center gap-2 text-xs text-zinc-500">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>Cargando pedidos para llevar y domicilio...</span>
+        </div>
+      ) : pedidosFiltrados.length === 0 ? (
+        <div className="py-12 text-center border border-dashed border-zinc-800 rounded-xl text-xs text-zinc-500">
+          No hay pedidos para llevar o domicilio registrados con este filtro.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {pedidosFiltrados.map((p) => {
+            const pagado = p.estado === "pagada";
+            return (
+              <div
+                key={p._id}
+                className="bg-zinc-900/40 border border-zinc-800/90 rounded-xl p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-semibold text-zinc-100">
+                          {p.codigo}
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
+                          {p.tipoServicio === "domicilio" ? (
+                            <>
+                              <Truck className="w-2.5 h-2.5" />
+                              Domicilio
+                            </>
+                          ) : (
+                            <>
+                              <ShoppingBag className="w-2.5 h-2.5" />
+                              Para Llevar
+                            </>
+                          )}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                            pagado
+                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/20"
+                              : "bg-amber-500/15 text-amber-300 border border-amber-500/20"
+                          }`}
+                        >
+                          {pagado ? "Pagado" : "Pendiente de cobro"}
+                        </span>
+                      </div>
+                      <p className="text-sm font-medium text-zinc-100 mt-1 truncate">
+                        {p.cliente}
+                      </p>
+                      <p className="text-[11px] text-zinc-500">
+                        {formatearFechaHora(p.fechaHora)}
+                        {p.meseroNombre ? ` · Tomó: ${p.meseroNombre}` : ""}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-base font-semibold tabular-nums text-emerald-400">
+                        {formatearMoneda(p.total)}
+                      </p>
+                      <p className="text-[11px] text-zinc-500">
+                        {p.items.reduce((s, i) => s + i.cantidad, 0)} ítem(s)
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Resumen corto de ítems */}
+                  <div className="bg-zinc-950/60 border border-zinc-800/70 rounded-lg px-3 py-2 space-y-1">
+                    {p.items.slice(0, 3).map((it) => (
+                      <div
+                        key={it.itemId}
+                        className="flex items-center justify-between text-xs text-zinc-300 gap-2"
+                      >
+                        <span className="truncate">
+                          <span className="font-semibold text-zinc-100">
+                            {it.cantidad}x
+                          </span>{" "}
+                          {it.nombre}
+                          {it.notas ? (
+                            <span className="text-amber-300/90 text-[11px]">
+                              {" "}
+                              ({it.notas})
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="text-zinc-400 tabular-nums shrink-0">
+                          {formatearMoneda(it.subtotal)}
+                        </span>
+                      </div>
+                    ))}
+                    {p.items.length > 3 && (
+                      <p className="text-[11px] text-zinc-500">
+                        + {p.items.length - 3} producto(s) más...
+                      </p>
+                    )}
+                    {p.notas && (
+                      <p className="text-[11px] text-amber-300/90 pt-1 border-t border-zinc-800/70">
+                        Nota: {p.notas}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Botones de acción */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPedidoDetalle(p)}
+                    className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 inline-flex items-center gap-1.5"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Ver pedido</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => manejarImprimirFactura(p)}
+                    className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 inline-flex items-center gap-1.5"
+                  >
+                    <Receipt className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Imprimir Factura</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => manejarReimprimirComandaCocina(p)}
+                    className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 inline-flex items-center gap-1.5"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Comanda Cocina</span>
+                  </button>
+                  {!pagado && (
+                    <button
+                      type="button"
+                      onClick={() => abrirCobro(p)}
+                      className="h-8 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5 ml-auto"
+                    >
+                      <DollarSign className="w-3.5 h-3.5" />
+                      <span>Cobrar</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal Ver Detalle del Pedido */}
+      {pedidoDetalle && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPedidoDetalle(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  Pedido {pedidoDetalle.codigo} ·{" "}
+                  {pedidoDetalle.tipoServicio === "domicilio"
+                    ? "Domicilio"
+                    : "Para Llevar"}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  {pedidoDetalle.cliente} ·{" "}
+                  {formatearFechaHora(pedidoDetalle.fechaHora)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPedidoDetalle(null)}
+                className="text-zinc-400 hover:text-zinc-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3">
+              {pedidoDetalle.items.map((it) => (
+                <div
+                  key={it.itemId}
+                  className="border-b border-zinc-800/70 pb-2.5 last:border-none"
+                >
+                  <div className="flex items-start justify-between gap-2 text-xs">
+                    <div>
+                      <p className="font-medium text-zinc-100">
+                        {it.cantidad}x {it.nombre}
+                      </p>
+                      {it.acompanantes && it.acompanantes.length > 0 && (
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          {it.acompanantes
+                            .map((a) => `${a.grupo}: ${a.opcion}`)
+                            .join(" · ")}
+                        </p>
+                      )}
+                      {it.notas && (
+                        <p className="text-[11px] text-amber-300 mt-0.5">
+                          Nota: {it.notas}
+                        </p>
+                      )}
+                    </div>
+                    <span className="font-medium tabular-nums text-zinc-200">
+                      {formatearMoneda(it.subtotal)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+
+              {pedidoDetalle.notas && (
+                <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-amber-300">
+                  <span className="font-semibold">Notas del pedido:</span>{" "}
+                  {pedidoDetalle.notas}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-zinc-800 space-y-1 text-xs">
+                <div className="flex justify-between text-zinc-400">
+                  <span>Subtotal</span>
+                  <span>{formatearMoneda(pedidoDetalle.subtotal)}</span>
+                </div>
+                {pedidoDetalle.descuento > 0 && (
+                  <div className="flex justify-between text-amber-400">
+                    <span>Descuento</span>
+                    <span>-{formatearMoneda(pedidoDetalle.descuento)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-semibold text-emerald-400 pt-1">
+                  <span>Total</span>
+                  <span>{formatearMoneda(pedidoDetalle.total)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-zinc-800 bg-zinc-950/50 flex flex-wrap gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => manejarReimprimirComandaCocina(pedidoDetalle)}
+                className="h-9 px-3 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-100 inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5 text-amber-400" />
+                <span>Reimprimir Comanda Cocina</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => manejarImprimirFactura(pedidoDetalle)}
+                className="h-9 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>Imprimir Factura</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cobrar Pedido Pendiente */}
+      {pedidoCobrar && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !cobrando) setPedidoCobrar(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl w-full max-w-sm p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-zinc-100">
+                Cobrar {pedidoCobrar.codigo} ({pedidoCobrar.cliente})
+              </h3>
+              <button
+                type="button"
+                onClick={() => !cobrando && setPedidoCobrar(null)}
+                className="text-zinc-400 hover:text-zinc-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs text-zinc-400 block mb-1">
+                  Descuento independiente
+                </label>
+                <div className="flex gap-2">
+                  <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+                    {(["monto", "porcentaje"] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setDescuentoTipo(t)}
+                        className={`px-2.5 py-1 text-xs rounded-md ${
+                          descuentoTipo === t
+                            ? "bg-zinc-100 text-zinc-950 font-semibold"
+                            : "text-zinc-400"
+                        }`}
+                      >
+                        {t === "monto" ? "$" : "%"}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    value={descuentoValor || ""}
+                    onChange={(e) =>
+                      setDescuentoValor(Math.max(0, Number(e.target.value) || 0))
+                    }
+                    placeholder="0"
+                    className="flex-1 px-3 py-1.5 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-zinc-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs text-zinc-400 block mb-1">
+                  Método de pago
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["efectivo", "transferencia"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMetodoPago(m)}
+                      className={`h-9 rounded-lg text-xs font-medium border ${
+                        metodoPago === m
+                          ? "bg-zinc-100 text-zinc-950 border-zinc-100"
+                          : "bg-zinc-950 text-zinc-300 border-zinc-800"
+                      }`}
+                    >
+                      {m === "efectivo" ? "Efectivo" : "Transferencia"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {metodoPago === "efectivo" && (
+                <div className="space-y-2">
+                  <div>
+                    <label className="text-xs text-zinc-400 block mb-1">
+                      Monto recibido
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={montoRecibido}
+                      onChange={(e) =>
+                        setMontoRecibido(Math.max(0, Number(e.target.value) || 0))
+                      }
+                      className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100"
+                    />
+                  </div>
+                  <div className="flex justify-between text-xs text-zinc-300">
+                    <span>Vuelto:</span>
+                    <span className="font-semibold text-emerald-400">
+                      {formatearMoneda(vuelto)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-zinc-800 flex justify-between items-baseline">
+                <span className="text-xs text-zinc-400">Total a cobrar</span>
+                <span className="text-xl font-bold text-emerald-400">
+                  {formatearMoneda(totalCobrar)}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={cobrando}
+              onClick={confirmarCobro}
+              className="w-full h-10 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {cobrando ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Cobrando...</span>
+                </>
+              ) : (
+                <span>Confirmar Cobro</span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

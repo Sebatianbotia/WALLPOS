@@ -152,11 +152,24 @@ export function mergeDbSchemas(
   const ordenes = mergeOrdenes(local.ordenes, remote.ordenes);
   const mesas = mergeMesas(local.mesas || [], remote.mesas || [], ordenes, preferRemote);
 
+  const productos = mergeById(local.productos, remote.productos, preferRemote);
+  const usedCatIds = new Set(productos.map((p) => p.categoriaId).filter(Boolean));
+  const legacyDefaultCatIds = new Set([
+    "cat-entradas",
+    "cat-fuertes",
+    "cat-bebidas",
+    "cat-postres",
+    "cat-adicionales",
+  ]);
+  const categorias = mergeById(local.categorias, remote.categorias, preferRemote).filter(
+    (c) => !(legacyDefaultCatIds.has(c._id) && !usedCatIds.has(c._id))
+  );
+
   return {
     usuarios: mergeById(local.usuarios, remote.usuarios, preferRemote),
     sesiones: mergeSesiones(local.sesiones, remote.sesiones),
-    categorias: mergeById(local.categorias, remote.categorias, preferRemote),
-    productos: mergeById(local.productos, remote.productos, preferRemote),
+    categorias,
+    productos,
     gruposAcompanantes: mergeById(
       local.gruposAcompanantes,
       remote.gruposAcompanantes,

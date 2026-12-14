@@ -669,18 +669,40 @@ export default function RegistroVentas() {
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">
-              <button
-                type="button"
-                onClick={async () => {
-                  const cfg = await obtenerConfiguracionComanda();
-                  imprimirComanda(ventaSeleccionada, cfg);
-                }}
-                className="py-2 px-3.5 bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/70 text-zinc-200 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5"
-                title="Imprimir comanda para cocina/barra"
-              >
-                <Printer className="w-3.5 h-3.5 text-zinc-400" />
-                <span>Imprimir Comanda</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const cfg = await obtenerConfiguracionComanda();
+                    imprimirComanda(ventaSeleccionada, {
+                      ...cfg,
+                      tituloComanda: "FACTURA DE VENTA",
+                      incluirPrecios: true,
+                    });
+                  }}
+                  className="py-2 px-3 bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/70 text-zinc-200 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5"
+                  title="Imprimir factura con precios"
+                >
+                  <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Imprimir Factura</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const cfg = await obtenerConfiguracionComanda();
+                    imprimirComanda(ventaSeleccionada, {
+                      ...cfg,
+                      tituloComanda: cfg.tituloComanda || "COMANDA DE COCINA",
+                      incluirPrecios: false,
+                    });
+                  }}
+                  className="py-2 px-3 bg-zinc-800/80 hover:bg-zinc-700/80 border border-zinc-700/70 text-zinc-200 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5"
+                  title="Reimprimir comanda para cocina"
+                >
+                  <Printer className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Comanda Cocina</span>
+                </button>
+              </div>
               <button
                 onClick={() => setVentaSeleccionada(null)}
                 className="py-2 px-4 bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium rounded-lg transition-colors"

@@ -26,6 +26,7 @@ import {
   encolarImpresionComandaVenta,
 } from "@/lib/impresionComanda";
 import ModalConfiguracionComanda from "@/components/ModalConfiguracionComanda";
+import PedidosParaLlevarPanel from "@/components/PedidosParaLlevarPanel";
 import { useAuth } from "@/components/AuthProvider";
 import { hasPermission } from "@/lib/roles";
 
@@ -57,6 +58,9 @@ function generarItemKey(prodId: string, acomp?: AcompananteSeleccionado[]): stri
 export default function PuntoDeVenta() {
   const { user } = useAuth();
   const puedeCobrar = hasPermission(user?.rol, "cobrar_orden");
+  const puedeEditarMenu = hasPermission(user?.rol, "editar_menu");
+  const puedeVerVentas = hasPermission(user?.rol, "ver_ventas");
+  const [modalPedidosAbierto, setModalPedidosAbierto] = useState(false);
 
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<CategoriaProducto[]>([]);
@@ -319,18 +323,41 @@ export default function PuntoDeVenta() {
         return;
       }
 
-      const res = await fetch("/api/ventas", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      let ventaGuardada: Venta;
+      if (resOrden && resOrden.ok) {
+        const ordenCreada = await resOrden.json();
+        const resCobro = await fetch(`/api/ordenes/${ordenCreada._id}/cobrar`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            metodoPago,
+            descuento,
+            propina: 0,
+            cliente: payload.cliente,
+            notas: payload.notas,
+          }),
+        });
+        if (!resCobro.ok) {
+          const err = await resCobro.json().catch(() => null);
+          throw new Error(err?.error || "Error al cobrar la orden");
+        }
+        const cobroData = await resCobro.json();
+        ventaGuardada = cobroData.venta;
+      } else {
+        const res = await fetch("/api/ventas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
 
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Error al registrar la venta");
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error || "Error al registrar la venta");
+        }
+
+        ventaGuardada = await res.json();
       }
 
-      const ventaGuardada = await res.json();
       setVentaRealizada(ventaGuardada);
       vaciarCarrito();
 
@@ -360,35 +387,52 @@ export default function PuntoDeVenta() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setModalConfigComanda(true)}
-              className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900/60 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors whitespace-nowrap"
-              title="Configurar impresora y comandas"
-            >
-              <Printer className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Comandas</span>
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  configComanda.activada ? "bg-emerald-400" : "bg-zinc-600"
-                }`}
-              />
-            </button>
-            <Link
-              href="/productos"
-              className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900/60 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors whitespace-nowrap"
-              title="Administrar productos y acompañantes"
-            >
-              <PackagePlus className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Catálogo</span>
-            </Link>
-            <Link
-              href="/ventas"
-              className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900/60 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors whitespace-nowrap"
-              title="Ver registro de ventas y reportes"
-            >
-              <Receipt className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Historial</span>
-            </Link>
+            {puedeCobrar && (
+              <button
+                type="button"
+                onClick={() => setModalPedidosAbierto(true)}
+                className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-950 bg-zinc-100 hover:bg-white rounded-lg transition-colors whitespace-nowrap"
+                title="Ver pedidos para llevar, cobrar, imprimir factura o reimprimir comanda"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>Ver Pedidos</span>
+              </button>
+            )}
+            {puedeCobrar && (
+              <button
+                onClick={() => setModalConfigComanda(true)}
+                className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900/60 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors whitespace-nowrap"
+                title="Configurar impresora y comandas"
+              >
+                <Printer className="w-3.5 h-3.5 text-zinc-400" />
+                <span>Comandas</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    configComanda.activada ? "bg-emerald-400" : "bg-zinc-600"
+                  }`}
+                />
+              </button>
+            )}
+            {puedeEditarMenu && (
+              <Link
+                href="/productos"
+                className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900/60 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors whitespace-nowrap"
+                title="Administrar productos y acompañantes"
+              >
+                <PackagePlus className="w-3.5 h-3.5 text-zinc-400" />
+                <span>Catálogo</span>
+              </Link>
+            )}
+            {puedeVerVentas && (
+              <Link
+                href="/ventas"
+                className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900/60 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors whitespace-nowrap"
+                title="Ver registro de ventas y reportes"
+              >
+                <Receipt className="w-3.5 h-3.5 text-zinc-400" />
+                <span>Historial</span>
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -600,7 +644,7 @@ export default function PuntoDeVenta() {
           </div>
 
           {/* Listado de Productos Agregados */}
-          <div className="py-3 max-h-[300px] overflow-y-auto divide-y divide-zinc-800/50">
+          <div className="py-3 max-h-[300px] overflow-y-auto space-y-2">
             {carrito.length === 0 ? (
               <div className="py-10 text-center">
                 <p className="text-xs text-zinc-400">No hay productos seleccionados.</p>
@@ -610,13 +654,16 @@ export default function PuntoDeVenta() {
               </div>
             ) : (
               carrito.map((item) => (
-                <div key={item.itemKey} className="py-3 space-y-1.5">
+                <div
+                  key={item.itemKey}
+                  className="rounded-xl bg-zinc-900/75 border border-zinc-800/90 border-l-2 border-l-indigo-400/70 px-3 py-2.5 space-y-2"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium text-zinc-100 truncate">
+                      <p className="text-[13px] font-semibold text-white truncate">
                         {item.producto.nombre}
                       </p>
-                      <p className="text-[11px] text-zinc-500 tabular-nums">
+                      <p className="text-[11px] text-zinc-400 tabular-nums">
                         {formatearMoneda(item.producto.precio)} c/u
                       </p>
                     </div>
@@ -1214,14 +1261,36 @@ export default function PuntoDeVenta() {
             </div>
 
             <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                onClick={() => imprimirComanda(ventaRealizada, configComanda)}
-                className="w-full py-2 px-4 border border-zinc-800 hover:bg-zinc-800 text-zinc-200 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2"
-              >
-                <Printer className="w-3.5 h-3.5 text-zinc-400" />
-                <span>Imprimir Comanda</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    imprimirComanda(ventaRealizada, {
+                      ...configComanda,
+                      tituloComanda: "FACTURA DE VENTA",
+                      incluirPrecios: true,
+                    })
+                  }
+                  className="py-2 px-3 border border-zinc-800 hover:bg-zinc-800 text-zinc-200 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Receipt className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Imprimir Factura</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    imprimirComanda(ventaRealizada, {
+                      ...configComanda,
+                      tituloComanda: configComanda.tituloComanda || "COMANDA DE COCINA",
+                      incluirPrecios: false,
+                    })
+                  }
+                  className="py-2 px-3 border border-zinc-800 hover:bg-zinc-800 text-zinc-200 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Comanda Cocina</span>
+                </button>
+              </div>
               <div className="flex gap-2">
                 <button
                   onClick={() => setVentaRealizada(null)}
@@ -1229,13 +1298,15 @@ export default function PuntoDeVenta() {
                 >
                   Nueva Venta
                 </button>
-                <Link
-                  href="/ventas"
-                  className="flex-1 py-2 px-4 border border-zinc-800 hover:bg-zinc-800 text-zinc-200 text-center rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <span>Ver Registro</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
+                {puedeVerVentas && (
+                  <Link
+                    href="/ventas"
+                    className="flex-1 py-2 px-4 border border-zinc-800 hover:bg-zinc-800 text-zinc-200 text-center rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <span>Ver Registro</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -1248,6 +1319,39 @@ export default function PuntoDeVenta() {
         onCerrar={() => setModalConfigComanda(false)}
         onGuardado={(cfg) => setConfigComanda(cfg)}
       />
+
+      {/* MODAL PEDIDOS PARA LLEVAR / DOMICILIO (CAJA Y ADMIN) */}
+      {modalPedidosAbierto && puedeCobrar && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalPedidosAbierto(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+        >
+          <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm sm:text-base font-semibold text-zinc-100">
+                  Pedidos Para Llevar y Domicilio
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Visualiza pedidos, cobra pendientes, imprime facturas o reimprime comandas para cocina
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalPedidosAbierto(false)}
+                className="text-zinc-400 hover:text-zinc-100 p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto">
+              <PedidosParaLlevarPanel />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
