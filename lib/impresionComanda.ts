@@ -1,5 +1,11 @@
 import { Venta, ConfiguracionComanda, OrdenMesa, ItemOrden, RegistroObsequio } from "@/types";
 import { formatearFechaHora, formatearMoneda } from "./formatters";
+import {
+  construirTicketEscPos,
+  construirObsequioEscPos,
+  imprimirEscPosSerial,
+  soportaWebSerial,
+} from "./escposSerial";
 
 export const CONFIG_COMANDA_DEFECTO: ConfiguracionComanda = {
   activada: false,
@@ -10,6 +16,10 @@ export const CONFIG_COMANDA_DEFECTO: ConfiguracionComanda = {
   tituloComanda: "COMANDA DE PREPARACIÓN",
   cortarPapel: true,
   copias: 1,
+  anchoImpresionMm: undefined,
+  margenIzquierdoMm: 0,
+  modoImpresion: "navegador",
+  baudRateSerial: 9600,
 };
 
 const STORAGE_KEY = "nasty_config_comanda";
@@ -78,25 +88,42 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     config.tituloComanda === "CUENTA DE MESA";
   const nombreNegocio = (config.nombreNegocio || "WallPos").trim() || "WallPos";
   const is58 = config.anchoPapel === "58mm";
-  const bodyWidth = is58 ? "45mm" : "72mm";
+  const anchoUtilMm =
+    typeof config.anchoImpresionMm === "number" &&
+      config.anchoImpresionMm >= 30 &&
+      config.anchoImpresionMm <= 85
+      ? config.anchoImpresionMm
+      : is58
+        ? 40
+        : 72;
+  const margenIzqMm =
+    typeof config.margenIzquierdoMm === "number" &&
+      config.margenIzquierdoMm >= 0 &&
+      config.margenIzquierdoMm <= 15
+      ? config.margenIzquierdoMm
+      : 0;
+  const bodyWidth = `${anchoUtilMm}mm`;
+  const bodyPadding = is58
+    ? `2mm 1mm 6mm ${margenIzqMm + 1}mm`
+    : `3mm 2mm 8mm ${margenIzqMm + 2}mm`;
   const fontSize = is58
     ? config.tamanoFuente === "grande"
       ? "11.5px"
       : config.tamanoFuente === "compacto"
-      ? "9.5px"
-      : "10.5px"
+        ? "9.5px"
+        : "10.5px"
     : config.tamanoFuente === "grande"
-    ? "14px"
-    : config.tamanoFuente === "compacto"
-    ? "11px"
-    : "12px";
+      ? "14px"
+      : config.tamanoFuente === "compacto"
+        ? "11px"
+        : "12px";
   const titleSize = is58
     ? config.tamanoFuente === "grande"
       ? "14px"
       : "13px"
     : config.tamanoFuente === "grande"
-    ? "17px"
-    : "15px";
+      ? "17px"
+      : "15px";
 
   const itemsHtml = (venta.items || [])
     .map((item) => {
@@ -104,11 +131,11 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
         Array.isArray(item.acompanantes) && item.acompanantes.length > 0
           ? `<div class="item-acomp">
                ${item.acompanantes
-                 .map(
-                   (a) =>
-                     `<div>• <b>${escapeHtml(a.grupo)}:</b> ${escapeHtml(a.opcion)}</div>`
-                 )
-                 .join("")}
+            .map(
+              (a) =>
+                `<div>• <b>${escapeHtml(a.grupo)}:</b> ${escapeHtml(a.opcion)}</div>`
+            )
+            .join("")}
              </div>`
           : "";
 
@@ -140,43 +167,39 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
   const totalHtml = config.incluirPrecios
     ? `
       <div class="${esFactura ? "espacio-totales" : "linea"}"></div>
-      ${
-        esFactura || tieneExtras
-          ? `<div class="subtotal-fila"><span>${esFactura ? "TOTAL DE LA ORDEN:" : "Subtotal:"}</span><span>${formatearMoneda(subtotalBase)}</span></div>`
-          : ""
-      }
-      ${
-        venta.descuento && venta.descuento > 0
-          ? `<div class="meta-fila"><span>Descuento:</span><span>-${formatearMoneda(venta.descuento)}</span></div>`
-          : ""
-      }
-      ${
-        venta.propina && venta.propina > 0
-          ? `<div class="meta-fila"><span>${escapeHtml(
-              (venta as any).etiquetaPropina || (esFactura ? "Servicio Sugerido:" : "Propina:")
-            )}</span><span>${formatearMoneda(venta.propina)}</span></div>`
-          : ""
-      }
+      ${esFactura || tieneExtras
+      ? `<div class="subtotal-fila"><span>${esFactura ? "TOTAL DE LA ORDEN:" : "Subtotal:"}</span><span>${formatearMoneda(subtotalBase)}</span></div>`
+      : ""
+    }
+      ${venta.descuento && venta.descuento > 0
+      ? `<div class="meta-fila"><span>Descuento:</span><span>-${formatearMoneda(venta.descuento)}</span></div>`
+      : ""
+    }
+      ${venta.propina && venta.propina > 0
+      ? `<div class="meta-fila"><span>${escapeHtml(
+        (venta as any).etiquetaPropina || (esFactura ? "Servicio Sugerido:" : "Propina:")
+      )}</span><span>${formatearMoneda(venta.propina)}</span></div>`
+      : ""
+    }
       ${esFactura ? `<div class="igual-derecha">============</div>` : ""}
       <div class="total-fila ${esFactura ? "total-fila-factura" : ""}">
         <span>${esFactura ? "CANTIDAD DEBIDA:" : "TOTAL:"}</span>
         <span>${formatearMoneda(venta.total)}</span>
       </div>
-      ${
-        typeof (venta as any).montoRecibido === "number" && (venta as any).montoRecibido > 0
-          ? `<div class="meta-fila"><span>Recibido:</span><span>${formatearMoneda(
-              (venta as any).montoRecibido
-            )}</span></div>
+      ${typeof (venta as any).montoRecibido === "number" && (venta as any).montoRecibido > 0
+      ? `<div class="meta-fila"><span>Recibido:</span><span>${formatearMoneda(
+        (venta as any).montoRecibido
+      )}</span></div>
              <div class="meta-fila"><span>Vuelto:</span><span>${formatearMoneda(
-               Math.max(
-                 0,
-                 typeof (venta as any).vuelto === "number"
-                   ? (venta as any).vuelto
-                   : (venta as any).montoRecibido - venta.total
-               )
-             )}</span></div>`
-          : ""
-      }
+        Math.max(
+          0,
+          typeof (venta as any).vuelto === "number"
+            ? (venta as any).vuelto
+            : (venta as any).montoRecibido - venta.total
+        )
+      )}</span></div>`
+      : ""
+    }
     `
     : "";
 
@@ -212,8 +235,9 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
       color: #000;
       background: #fff;
       width: ${bodyWidth};
+      max-width: ${bodyWidth};
       margin: 0;
-      padding: ${is58 ? "2mm 1mm 6mm 1mm" : "3mm 2mm 8mm 2mm"};
+      padding: ${bodyPadding};
     }
     .titulo {
       text-align: center;
@@ -225,7 +249,7 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     }
     .subtitulo-fecha {
       text-align: center;
-      font-size: 11px;
+      font-size: 0.92em;
       margin-bottom: 6px;
     }
     .item-fila-factura {
@@ -247,7 +271,7 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     }
     .igual-derecha {
       text-align: right;
-      font-size: 11px;
+      font-size: 0.92em;
       letter-spacing: 0.5px;
       margin: 2px 0;
     }
@@ -265,7 +289,7 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     }
     .pie-gracias {
       text-align: center;
-      font-size: 12px;
+      font-size: 1em;
       margin-top: 8px;
       letter-spacing: 1px;
     }
@@ -280,7 +304,8 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     .meta-fila {
       display: flex;
       justify-content: space-between;
-      font-size: 11px;
+      gap: 4px;
+      font-size: 0.92em;
       margin-bottom: 2px;
     }
     .item-fila {
@@ -304,11 +329,15 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     .item-nombre {
       font-weight: bold;
       flex: 1;
+      min-width: 0;
+      word-break: break-word;
       text-transform: uppercase;
     }
     .item-precio {
       font-weight: bold;
       font-size: 0.95em;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     .item-acomp {
       font-size: 0.92em;
@@ -347,15 +376,16 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     }
     @media print {
       body {
-        width: 100%;
-        padding: 2mm 1mm;
+        width: ${bodyWidth};
+        max-width: ${bodyWidth};
+        margin: 0;
+        padding: ${bodyPadding};
       }
     }
   </style>
 </head>
 <body>
-  ${
-    esFactura
+  ${esFactura
       ? `<div class="titulo">${escapeHtml(nombreNegocio)}</div>
          <div class="subtitulo-fecha">${escapeHtml(formatearFechaHora(venta.fechaHora))}</div>
          <div class="meta-fila">
@@ -374,7 +404,7 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
            <span><b>CLIENTE:</b> ${escapeHtml(venta.cliente || "Consumidor Final")}</span>
          </div>
          <div class="linea"></div>`
-  }
+    }
 
   <div class="items-contenedor">
     ${itemsHtml}
@@ -383,13 +413,12 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
   ${notasHtml}
   ${totalHtml}
 
-  ${
-    esFactura
+  ${esFactura
       ? `<div class="pie-cuenta">&gt;&gt; # de cuenta: ${escapeHtml(venta.codigo)} &lt;&lt;</div>
          <div class="pie-gracias">¡GRACIAS!</div>`
       : `<div class="doble-linea"></div>
          <div class="pie-comanda">*** FIN DE COMANDA ***</div>`
-  }
+    }
 </body>
 </html>`;
 }
@@ -424,6 +453,20 @@ export async function imprimirComanda(
       if (ok) return true;
     } catch (err) {
       console.warn("Impresión silenciosa en Electron no completada, usando ventana de impresión:", err);
+    }
+  }
+
+  // 1.5. Si está configurado modo directo ESC/POS (Web Serial), imprimir directo sin diálogo
+  if (
+    typeof window !== "undefined" &&
+    config.modoImpresion === "escpos_serial" &&
+    soportaWebSerial()
+  ) {
+    const bytes = construirTicketEscPos(venta, config);
+    const serialRes = await imprimirEscPosSerial(bytes, config.baudRateSerial || 9600);
+    if (serialRes.ok) return true;
+    if (serialRes.needsPairing) {
+      window.dispatchEvent(new CustomEvent("wallpos:serial-printer-needed"));
     }
   }
 
@@ -521,8 +564,8 @@ export async function imprimirComandaOrden(
   const tituloMesa = orden.mesaNombre
     ? `${orden.mesaNombre}${orden.zonaNombre ? ` (${orden.zonaNombre})` : ""}`
     : orden.tipoServicio === "domicilio"
-    ? "DOMICILIO"
-    : "PARA LLEVAR";
+      ? "DOMICILIO"
+      : "PARA LLEVAR";
 
   const ventaVirtual: Venta = {
     _id: orden._id,
@@ -630,14 +673,36 @@ export function generarHtmlComandaObsequio(
   config: ConfiguracionComanda
 ): string {
   const is58 = config.anchoPapel === "58mm";
-  const bodyWidth = is58 ? "48mm" : "72mm";
+  const anchoUtilMm =
+    typeof config.anchoImpresionMm === "number" &&
+      config.anchoImpresionMm >= 30 &&
+      config.anchoImpresionMm <= 85
+      ? config.anchoImpresionMm
+      : is58
+        ? 40
+        : 72;
+  const margenIzqMm =
+    typeof config.margenIzquierdoMm === "number" &&
+      config.margenIzquierdoMm >= 0 &&
+      config.margenIzquierdoMm <= 15
+      ? config.margenIzquierdoMm
+      : 0;
+  const bodyWidth = `${anchoUtilMm}mm`;
+  const bodyPadding = is58
+    ? `2mm 1mm 6mm ${margenIzqMm + 1}mm`
+    : `3mm 2mm 8mm ${margenIzqMm + 2}mm`;
   const nombreNegocio = (config.nombreNegocio || "WallPos").trim() || "WallPos";
-  const fontSize =
-    config.tamanoFuente === "grande"
+  const fontSize = is58
+    ? config.tamanoFuente === "grande"
+      ? "11.5px"
+      : config.tamanoFuente === "compacto"
+        ? "9.5px"
+        : "10.5px"
+    : config.tamanoFuente === "grande"
       ? "14px"
       : config.tamanoFuente === "compacto"
-      ? "11px"
-      : "12px";
+        ? "11px"
+        : "12px";
 
   const itemsHtml = (registro.items || [])
     .map((item) => {
@@ -675,8 +740,9 @@ export function generarHtmlComandaObsequio(
       color: #000;
       background: #fff;
       width: ${bodyWidth};
+      max-width: ${bodyWidth};
       margin: 0;
-      padding: ${is58 ? "2mm 1mm 6mm 1mm" : "3mm 2mm 8mm 2mm"};
+      padding: ${bodyPadding};
     }
     .banner-obsequio {
       background: #000;
@@ -806,7 +872,20 @@ export async function imprimirComandaObsequio(
         width: config.anchoPapel,
       });
       if (ok) return true;
-    } catch {}
+    } catch { }
+  }
+
+  if (
+    typeof window !== "undefined" &&
+    config.modoImpresion === "escpos_serial" &&
+    soportaWebSerial()
+  ) {
+    const bytes = construirObsequioEscPos(registro, config);
+    const serialRes = await imprimirEscPosSerial(bytes, config.baudRateSerial || 9600);
+    if (serialRes.ok) return true;
+    if (serialRes.needsPairing) {
+      window.dispatchEvent(new CustomEvent("wallpos:serial-printer-needed"));
+    }
   }
 
   if (typeof window === "undefined") return false;
@@ -839,7 +918,7 @@ export async function imprimirComandaObsequio(
         try {
           iframe.contentWindow?.focus();
           iframe.contentWindow?.print();
-        } catch {}
+        } catch { }
         setTimeout(() => {
           iframe.remove();
           resolve(true);

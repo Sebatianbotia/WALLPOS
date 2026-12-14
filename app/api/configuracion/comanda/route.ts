@@ -29,6 +29,38 @@ export async function PUT(request: Request) {
       tituloComanda: typeof body.tituloComanda === "string" && body.tituloComanda.trim() ? body.tituloComanda.trim() : "COMANDA DE PREPARACIÓN",
       cortarPapel: typeof body.cortarPapel === "boolean" ? body.cortarPapel : true,
       copias: Math.max(1, Math.min(5, Number(body.copias) || 1)),
+      imprimirFacturaAlCobrar:
+        typeof body.imprimirFacturaAlCobrar === "boolean"
+          ? body.imprimirFacturaAlCobrar
+          : actual.imprimirFacturaAlCobrar,
+      incluirPropinaEnFactura:
+        typeof body.incluirPropinaEnFactura === "boolean"
+          ? body.incluirPropinaEnFactura
+          : actual.incluirPropinaEnFactura,
+      rolImpresionComanda:
+        body.rolImpresionComanda === "admin" || body.rolImpresionComanda === "cajero"
+          ? body.rolImpresionComanda
+          : actual.rolImpresionComanda || "cajero",
+      nombreNegocio:
+        typeof body.nombreNegocio === "string"
+          ? body.nombreNegocio.trim() || "WallPos"
+          : actual.nombreNegocio || "WallPos",
+      anchoImpresionMm:
+        typeof body.anchoImpresionMm === "number" && body.anchoImpresionMm >= 30 && body.anchoImpresionMm <= 85
+          ? Math.round(body.anchoImpresionMm)
+          : actual.anchoImpresionMm,
+      margenIzquierdoMm:
+        typeof body.margenIzquierdoMm === "number" && body.margenIzquierdoMm >= 0 && body.margenIzquierdoMm <= 15
+          ? Math.round(body.margenIzquierdoMm)
+          : actual.margenIzquierdoMm ?? 0,
+      modoImpresion:
+        body.modoImpresion === "escpos_serial" || body.modoImpresion === "navegador"
+          ? body.modoImpresion
+          : actual.modoImpresion || "navegador",
+      baudRateSerial:
+        typeof body.baudRateSerial === "number" && body.baudRateSerial > 0
+          ? body.baudRateSerial
+          : actual.baudRateSerial || 9600,
     };
 
     db.configuracionComanda = actualizada;

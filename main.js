@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { spawn } = require('child_process');
 const net = require('net');
@@ -219,6 +220,44 @@ app.on('ready', async () => {
     app.quit();
   }
 });
+
+function setupAutoUpdater() {
+  if (!app.isPackaged) return;
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => log('AutoUpdater: buscando actualizaciones...'));
+  autoUpdater.on('update-available', (info) => log(`AutoUpdater: nueva versión disponible (${info.version})`));
+  autoUpdater.on('update-not-available', () => log('AutoUpdater: aplicación al día.'));
+  autoUpdater.on('error', (err) => log(`AutoUpdater error: ${err ? err.message : 'desconocido'}`));
+
+  autoUpdater.on('update-downloaded', (info) => {
+    log(`AutoUpdater: actualización ${info.version} descargada.`);
+    dialog
+      .showMessageBox(mainWindow || null, {
+        type: 'info',
+        title: 'Actualización disponible',
+        message: `Se descargó la versión ${info.version} de WallPos.`,
+        detail: '¿Deseas reiniciar ahora para instalarla? (También se instalará automáticamente al cerrar).',
+        buttons: ['Reiniciar ahora', 'Más tarde'],
+        defaultId: 0,
+      })
+      .then((res) => {
+        if (res.response === 0) {
+          if (nextProcess) nextProcess.kill();
+          autoUpdater.quitAndInstall();
+        }
+      })
+      .catch(() => {});
+  });
+
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch((err) => log(`AutoUpdater check error: ${err.message}`));
+  }, 5000);
+}
+
+app.whenReady().then(setupAutoUpdater);
 
 app.on('window-all-closed', () => {
   if (nextProcess) nextProcess.kill();

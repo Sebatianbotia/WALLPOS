@@ -12,6 +12,11 @@ import {
   imprimirComanda,
   generarVentaPrueba,
 } from "@/lib/impresionComanda";
+import {
+  soportaWebSerial,
+  obtenerPuertoSerialAutorizado,
+  seleccionarImpresoraSerial,
+} from "@/lib/escposSerial";
 
 interface ResumenRespaldo {
   productos: number;
@@ -112,6 +117,13 @@ export default function PaginaConfiguracion() {
   const [guardandoComanda, setGuardandoComanda] = useState(false);
   const [probandoComanda, setProbandoComanda] = useState(false);
   const [impresorasWindows, setImpresorasWindows] = useState<string[]>([]);
+  const [serialVinculada, setSerialVinculada] = useState(false);
+
+  useEffect(() => {
+    if (soportaWebSerial()) {
+      obtenerPuertoSerialAutorizado().then((p) => setSerialVinculada(Boolean(p)));
+    }
+  }, []);
 
   useEffect(() => {
     let cancelado = false;
@@ -938,7 +950,11 @@ export default function PaginaConfiguracion() {
                     key={ancho}
                     type="button"
                     onClick={() =>
-                      setConfigComanda((prev) => ({ ...prev, anchoPapel: ancho }))
+                      setConfigComanda((prev) => ({
+                        ...prev,
+                        anchoPapel: ancho,
+                        anchoImpresionMm: ancho === "58mm" ? 40 : 72,
+                      }))
                     }
                     className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
                       configComanda.anchoPapel === ancho
@@ -950,6 +966,144 @@ export default function PaginaConfiguracion() {
                   </button>
                 ))}
               </div>
+            </section>
+
+            {/* Calibración de ancho útil y margen (para impresoras 58mm/80mm) */}
+            <section className="py-6 border-b border-zinc-800/70 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                  Ancho útil de impresión (mm)
+                </label>
+                <input
+                  type="number"
+                  min={30}
+                  max={85}
+                  value={
+                    configComanda.anchoImpresionMm ??
+                    (configComanda.anchoPapel === "58mm" ? 40 : 72)
+                  }
+                  onChange={(e) =>
+                    setConfigComanda((prev) => ({
+                      ...prev,
+                      anchoImpresionMm: Math.max(
+                        30,
+                        Math.min(85, Number(e.target.value) || 40)
+                      ),
+                    }))
+                  }
+                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-zinc-100 focus:outline-none focus:border-zinc-500"
+                />
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  Si se corta a la derecha en 58mm, baja a 38–40 mm.
+                </p>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                  Margen izquierdo (mm)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={15}
+                  value={configComanda.margenIzquierdoMm ?? 0}
+                  onChange={(e) =>
+                    setConfigComanda((prev) => ({
+                      ...prev,
+                      margenIzquierdoMm: Math.max(
+                        0,
+                        Math.min(15, Number(e.target.value) || 0)
+                      ),
+                    }))
+                  }
+                  className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-xs text-zinc-100 focus:outline-none focus:border-zinc-500"
+                />
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  Desplaza el ticket a la derecha si se corta al inicio.
+                </p>
+              </div>
+            </section>
+
+            {/* Modo de impresión en Caja (sin diálogo tras la 1ª vez) */}
+            <section className="py-6 border-b border-zinc-800/70 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <span className="text-sm font-medium text-zinc-100 block">
+                    Modo de impresión en Caja
+                  </span>
+                  <p className="text-xs text-zinc-500">
+                    En modo Directo (ESC/POS), eliges la impresora una sola vez y luego imprime sin abrir el cuadro de impresión.
+                  </p>
+                </div>
+                <div className="inline-flex p-1 rounded-lg bg-zinc-900 border border-zinc-800 shrink-0">
+                  {[
+                    { id: "navegador", label: "Navegador / PC" },
+                    { id: "escpos_serial", label: "Directa Sin Diálogo" },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        setConfigComanda((prev) => ({
+                          ...prev,
+                          modoImpresion: m.id as "navegador" | "escpos_serial",
+                        }))
+                      }
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                        (configComanda.modoImpresion || "navegador") === m.id
+                          ? "bg-zinc-100 text-zinc-950"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {configComanda.modoImpresion === "escpos_serial" && (
+                <div className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-block w-2 h-2 rounded-full ${
+                          serialVinculada ? "bg-emerald-400" : "bg-amber-400"
+                        }`}
+                      />
+                      <span className="text-xs font-medium text-zinc-200">
+                        {serialVinculada
+                          ? "Impresora térmica vinculada (impresión silenciosa activa)"
+                          : "Pendiente vincular impresora (solo se hace 1 vez)"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                      <span>Baudios:</span>
+                      <select
+                        value={configComanda.baudRateSerial || 9600}
+                        onChange={(e) =>
+                          setConfigComanda((prev) => ({
+                            ...prev,
+                            baudRateSerial: Number(e.target.value) || 9600,
+                          }))
+                        }
+                        className="px-2 py-0.5 bg-zinc-900 border border-zinc-800 rounded text-zinc-200"
+                      >
+                        <option value={9600}>9600</option>
+                        <option value={115200}>115200</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await seleccionarImpresoraSerial();
+                      setSerialVinculada(ok);
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-zinc-100 text-zinc-950 text-xs font-semibold hover:bg-white transition-colors shrink-0"
+                  >
+                    {serialVinculada ? "Cambiar impresora" : "Vincular impresora (1ª vez)"}
+                  </button>
+                </div>
+              )}
             </section>
 
             {/* Título, fuente y precios */}

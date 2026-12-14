@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import {
   obtenerConfiguracionComanda,
@@ -8,10 +8,16 @@ import {
   imprimirComandaOrden,
   imprimirComandaObsequio,
 } from "@/lib/impresionComanda";
+import {
+  obtenerPuertoSerialAutorizado,
+  seleccionarImpresoraSerial,
+  soportaWebSerial,
+} from "@/lib/escposSerial";
 
 export default function PrintQueueListener() {
   const { user } = useAuth();
   const procesandoRef = useRef(false);
+  const [pedirVinculacionSerial, setPedirVinculacionSerial] = useState(false);
 
   useEffect(() => {
     if (!user?.rol) return;
@@ -68,6 +74,13 @@ export default function PrintQueueListener() {
       const rolObjetivo = cfg.rolImpresionComanda || "cajero";
       if (user.rol !== rolObjetivo) return;
 
+      if (cfg.modoImpresion === "escpos_serial" && soportaWebSerial()) {
+        const puerto = await obtenerPuertoSerialAutorizado();
+        if (!puerto && activo) {
+          setPedirVinculacionSerial(true);
+        }
+      }
+
       const iniciarEscucha = () => {
         cargarPendientesIniciales();
         const eventSource = new EventSource("/api/impresion/stream");
@@ -104,11 +117,47 @@ export default function PrintQueueListener() {
 
     iniciar();
 
+    const onSerialNeeded = () => {
+      if (activo) setPedirVinculacionSerial(true);
+    };
+    window.addEventListener("wallpos:serial-printer-needed", onSerialNeeded);
+
     return () => {
       activo = false;
       cerrarEscucha?.();
+      window.removeEventListener("wallpos:serial-printer-needed", onSerialNeeded);
     };
   }, [user?.rol]);
 
-  return null;
+  if (!pedirVinculacionSerial) return null;
+
+  return (
+    <div className="fixed bottom-20 lg:bottom-4 right-4 z-50 max-w-xs bg-zinc-900 border border-amber-500/50 rounded-xl p-3.5 shadow-2xl text-xs text-zinc-200 space-y-2">
+      <p className="font-semibold text-amber-300">
+        Impresión directa sin diálogo pendiente
+      </p>
+      <p className="text-zinc-400 leading-relaxed">
+        Selecciona tu impresora térmica una sola vez para que las próximas comandas y facturas se impriman automáticamente sin abrir el cuadro de impresión.
+      </p>
+      <div className="flex items-center gap-2 pt-1">
+        <button
+          type="button"
+          onClick={async () => {
+            const ok = await seleccionarImpresoraSerial();
+            if (ok) setPedirVinculacionSerial(false);
+          }}
+          className="px-3 py-1.5 rounded-lg bg-amber-400 text-zinc-950 font-semibold hover:bg-amber-300 transition-colors"
+        >
+          Elegir impresora (1ª vez)
+        </button>
+        <button
+          type="button"
+          onClick={() => setPedirVinculacionSerial(false)}
+          className="px-2.5 py-1.5 rounded-lg text-zinc-400 hover:text-zinc-200"
+        >
+          Luego
+        </button>
+      </div>
+    </div>
+  );
 }

@@ -8,11 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "desktop:build": "node build-desktop.js",
-    "desktop:pack": "npm run desktop:build && electron-builder --win msi"
+    "desktop:pack": "npm run desktop:build && electron-builder --win nsis"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
     "@aws-sdk/s3-request-presigner": "^3.1188.0",
+    "electron-updater": "^6.8.11",
     "jose": "^6.2.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
@@ -52,10 +53,21 @@
     ],
     "win": {
       "target": [
-        "msi"
+        "nsis"
       ],
       "icon": "build/icon.ico"
     },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Sebatianbotia",
+        "repo": "WALLPOS"
+      }
+    ],
     "asar": false
   }
 }

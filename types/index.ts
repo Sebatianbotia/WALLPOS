@@ -208,6 +208,10 @@ export interface ConfiguracionComanda {
   incluirPropinaEnFactura?: boolean;
   rolImpresionComanda?: "cajero" | "admin";
   nombreNegocio?: string;
+  anchoImpresionMm?: number;
+  margenIzquierdoMm?: number;
+  modoImpresion?: "navegador" | "escpos_serial";
+  baudRateSerial?: number;
 }
 
 export interface ReglaDescuento {
