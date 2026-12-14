@@ -589,7 +589,7 @@ export default function MesaDetallePage({
           </div>
 
           {/* Grid de Productos */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5">
             {productosFiltrados.map((prod) => {
               const agotado = prod.disponible === false;
               return (
@@ -598,7 +598,7 @@ export default function MesaDetallePage({
                   type="button"
                   disabled={agotado}
                   onClick={() => clickProducto(prod)}
-                  className={`text-left p-3 rounded-none border transition-colors flex flex-col justify-between min-h-[104px] ${agotado
+                  className={`text-left p-2.5 sm:p-3 rounded-none border transition-colors flex flex-col justify-between min-h-[76px] sm:min-h-[104px] ${agotado
                     ? "bg-zinc-950/60 border-zinc-900 opacity-50 cursor-not-allowed"
                     : "bg-zinc-900/40 hover:bg-zinc-900 border-zinc-800/90 hover:border-zinc-600"
                     }`}
@@ -608,12 +608,12 @@ export default function MesaDetallePage({
                       {prod.nombre}
                     </h4>
                     {agotado && (
-                      <span className="inline-block mt-1 text-[10px] font-medium text-red-400">
+                      <span className="inline-block mt-0.5 sm:mt-1 text-[10px] font-medium text-red-400">
                         Agotado
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center justify-between pt-2">
+                  <div className="flex items-center justify-between pt-1.5 sm:pt-2">
                     <span className="text-xs font-semibold tabular-nums text-emerald-400">
                       {formatearMoneda(prod.precio)}
                     </span>

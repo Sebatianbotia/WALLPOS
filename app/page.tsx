@@ -564,7 +564,7 @@ export default function PuntoDeVenta() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(145px,1fr))] gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-3">
               {productosFiltrados.map((prod) => {
                 const agotado = prod.disponible === false;
                 const tieneAcomp =
@@ -579,7 +579,7 @@ export default function PuntoDeVenta() {
                     type="button"
                     disabled={agotado}
                     onClick={() => clickProducto(prod)}
-                    className={`group relative aspect-square w-full overflow-hidden text-left p-3.5 rounded-none border transition-colors flex flex-col justify-between ${
+                    className={`group relative min-h-[82px] sm:aspect-square w-full overflow-hidden text-left p-2.5 sm:p-3.5 rounded-none border transition-colors flex flex-col justify-between ${
                       agotado
                         ? "bg-zinc-950/60 border-zinc-900 opacity-50 cursor-not-allowed"
                         : cantEnCarrito > 0
@@ -588,17 +588,17 @@ export default function PuntoDeVenta() {
                     }`}
                   >
                     {cantEnCarrito > 0 && (
-                      <span className="absolute top-0 right-0 bg-zinc-100 text-zinc-950 text-[11px] font-semibold tabular-nums px-2 py-0.5">
+                      <span className="absolute top-0 right-0 bg-zinc-100 text-zinc-950 text-[10px] sm:text-[11px] font-semibold tabular-nums px-1.5 sm:px-2 py-0.5">
                         {cantEnCarrito}
                       </span>
                     )}
 
                     <div className="pr-4 min-w-0">
-                      <h4 className="text-sm font-medium text-zinc-100 group-hover:text-white line-clamp-2 leading-snug break-words">
+                      <h4 className="text-xs sm:text-sm font-medium text-zinc-100 group-hover:text-white line-clamp-2 leading-snug break-words">
                         {prod.nombre}
                       </h4>
                       {tieneAcomp && (
-                        <span className="text-[11px] text-zinc-500 block mt-1 truncate">
+                        <span className="text-[10px] sm:text-[11px] text-zinc-500 block mt-0.5 sm:mt-1 truncate">
                           Con opciones
                         </span>
                       )}

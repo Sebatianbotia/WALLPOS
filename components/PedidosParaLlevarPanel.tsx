@@ -342,7 +342,6 @@ export default function PedidosParaLlevarPanel({
                 <th className="py-3 px-4">Pedido</th>
                 <th className="py-3 px-3">Tipo</th>
                 <th className="py-3 px-3">Cliente / Notas</th>
-                <th className="py-3 px-3">Productos</th>
                 <th className="py-3 px-3">Estado</th>
                 <th className="py-3 px-3 text-right">Total</th>
                 <th className="py-3 px-4 text-right">Acciones</th>
@@ -351,11 +350,6 @@ export default function PedidosParaLlevarPanel({
             <tbody className="divide-y divide-zinc-800/60 text-xs">
               {pedidosFiltrados.map((p) => {
                 const pagado = p.estado === "pagada";
-                const resumenItems = p.items
-                  .slice(0, 2)
-                  .map((it) => `${it.cantidad}x ${it.nombre}`)
-                  .join(", ");
-                const restantes = Math.max(0, p.items.length - 2);
                 return (
                   <tr
                     key={p._id}
@@ -399,14 +393,6 @@ export default function PedidosParaLlevarPanel({
                           Tomó: {p.meseroNombre}
                         </p>
                       ) : null}
-                    </td>
-
-                    <td className="py-3 px-3 max-w-[240px]">
-                      <p className="text-zinc-300 truncate">{resumenItems}</p>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
-                        {p.items.reduce((s, i) => s + i.cantidad, 0)} ítem(s)
-                        {restantes > 0 ? ` (+${restantes} más)` : ""}
-                      </p>
                     </td>
 
                     <td className="py-3 px-3 whitespace-nowrap">
