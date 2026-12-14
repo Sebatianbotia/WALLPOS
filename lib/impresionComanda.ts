@@ -78,14 +78,25 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     config.tituloComanda === "CUENTA DE MESA";
   const nombreNegocio = (config.nombreNegocio || "WallPos").trim() || "WallPos";
   const is58 = config.anchoPapel === "58mm";
-  const bodyWidth = is58 ? "48mm" : "72mm";
-  const fontSize =
-    config.tamanoFuente === "grande"
-      ? "14px"
+  const bodyWidth = is58 ? "45mm" : "72mm";
+  const fontSize = is58
+    ? config.tamanoFuente === "grande"
+      ? "11.5px"
       : config.tamanoFuente === "compacto"
-      ? "11px"
-      : "12px";
-  const titleSize = config.tamanoFuente === "grande" ? "17px" : "15px";
+      ? "9.5px"
+      : "10.5px"
+    : config.tamanoFuente === "grande"
+    ? "14px"
+    : config.tamanoFuente === "compacto"
+    ? "11px"
+    : "12px";
+  const titleSize = is58
+    ? config.tamanoFuente === "grande"
+      ? "14px"
+      : "13px"
+    : config.tamanoFuente === "grande"
+    ? "17px"
+    : "15px";
 
   const itemsHtml = (venta.items || [])
     .map((item) => {
@@ -201,8 +212,8 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
       color: #000;
       background: #fff;
       width: ${bodyWidth};
-      margin: 0 auto;
-      padding: 3mm 2mm 8mm 2mm;
+      margin: 0;
+      padding: ${is58 ? "2mm 1mm 6mm 1mm" : "3mm 2mm 8mm 2mm"};
     }
     .titulo {
       text-align: center;
@@ -664,8 +675,8 @@ export function generarHtmlComandaObsequio(
       color: #000;
       background: #fff;
       width: ${bodyWidth};
-      margin: 0 auto;
-      padding: 3mm 2mm 8mm 2mm;
+      margin: 0;
+      padding: ${is58 ? "2mm 1mm 6mm 1mm" : "3mm 2mm 8mm 2mm"};
     }
     .banner-obsequio {
       background: #000;
