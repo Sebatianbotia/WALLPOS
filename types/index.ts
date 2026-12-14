@@ -299,6 +299,7 @@ export interface MetricasCaja {
   totalEgresos: number;
   gananciaNeta: number;
   efectivoEnCaja: number;
+  totalPropinas: number;
   totalMovimientos: number;
 }
 

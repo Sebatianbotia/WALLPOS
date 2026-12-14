@@ -55,7 +55,25 @@ export const cajaService = {
       }
     }
 
-    const metricas = this.calcularMetricas(lista, efectivoEnCaja);
+    let ventasPeriodo = filtrarPorPeriodo(
+      db.ventas || [],
+      filtros?.periodo,
+      filtros?.fechaInicio,
+      filtros?.fechaFin
+    );
+    if (filtros?.metodoPago && filtros.metodoPago !== "todos") {
+      ventasPeriodo = ventasPeriodo.filter(
+        (v) =>
+          v.metodoPago === filtros.metodoPago ||
+          v.pagos?.some((p) => p.metodoPago === filtros.metodoPago)
+      );
+    }
+    const totalPropinas = ventasPeriodo.reduce(
+      (acc, v) => acc + (Number(v.propina) || 0),
+      0
+    );
+
+    const metricas = this.calcularMetricas(lista, efectivoEnCaja, totalPropinas);
     return { movimientos: lista, metricas };
   },
 
@@ -121,7 +139,11 @@ export const cajaService = {
     return true;
   },
 
-  calcularMetricas(movimientos: MovimientoCaja[], efectivoEnCaja: number): MetricasCaja {
+  calcularMetricas(
+    movimientos: MovimientoCaja[],
+    efectivoEnCaja: number,
+    totalPropinas: number = 0
+  ): MetricasCaja {
     let totalIngresos = 0;
     let totalIngresosEfectivo = 0;
     let totalIngresosTransferencia = 0;
@@ -148,6 +170,7 @@ export const cajaService = {
       totalEgresos,
       gananciaNeta: totalIngresos - totalEgresos,
       efectivoEnCaja,
+      totalPropinas,
       totalMovimientos: movimientos.length,
     };
   },

@@ -58,6 +58,7 @@ export default function PaginaCaja() {
     totalEgresos: 0,
     gananciaNeta: 0,
     efectivoEnCaja: 0,
+    totalPropinas: 0,
     totalMovimientos: 0,
   });
   const [cargando, setCargando] = useState(true);
@@ -323,7 +324,7 @@ export default function PaginaCaja() {
       {/* Contenido plano sin cards */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 md:px-8 space-y-6">
         {/* Métricas planas */}
-        <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-x-4 gap-y-5 xl:gap-x-0 xl:gap-y-0 xl:divide-x xl:divide-zinc-800/70 pb-6 border-b border-zinc-800/80">
+        <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-x-4 gap-y-5 xl:gap-x-0 xl:gap-y-0 xl:divide-x xl:divide-zinc-800/70 pb-6 border-b border-zinc-800/80">
           <div className="xl:pr-5 min-w-0 flex flex-col justify-between">
             <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 truncate">
               Efectivo ({nombrePeriodoActual})
@@ -376,7 +377,7 @@ export default function PaginaCaja() {
             </p>
           </div>
 
-          <div className="xl:pl-5 min-w-0 flex flex-col justify-between">
+          <div className="xl:px-5 min-w-0 flex flex-col justify-between">
             <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 truncate">
               Efectivo en Caja
             </p>
@@ -389,6 +390,18 @@ export default function PaginaCaja() {
             </p>
             <p className="text-[11px] text-zinc-500 mt-1 truncate">
               Acumulado en cajón
+            </p>
+          </div>
+
+          <div className="xl:pl-5 min-w-0 flex flex-col justify-between">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 truncate">
+              Propinas ({nombrePeriodoActual})
+            </p>
+            <p className="text-xl xl:text-2xl font-semibold tabular-nums text-amber-400 tracking-tight mt-1.5 truncate">
+              {formatearMoneda(metricas.totalPropinas)}
+            </p>
+            <p className="text-[11px] text-zinc-500 mt-1 truncate">
+              Total en propinas
             </p>
           </div>
         </section>
