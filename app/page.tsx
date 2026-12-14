@@ -60,7 +60,22 @@ export default function PuntoDeVenta() {
   const puedeCobrar = hasPermission(user?.rol, "cobrar_orden");
   const puedeEditarMenu = hasPermission(user?.rol, "editar_menu");
   const puedeVerVentas = hasPermission(user?.rol, "ver_ventas");
-  const [modalPedidosAbierto, setModalPedidosAbierto] = useState(false);
+  const [vistaParaLlevar, setVistaParaLlevar] = useState<"tomar" | "pedidos">("tomar");
+  const [pendientesParaLlevar, setPendientesParaLlevar] = useState(0);
+
+  useEffect(() => {
+    if (!puedeCobrar) return;
+    fetch("/api/ordenes?scope=llevar_caja", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.pedidos)) {
+          setPendientesParaLlevar(
+            data.pedidos.filter((p: { estado: string }) => p.estado !== "pagada").length
+          );
+        }
+      })
+      .catch(() => {});
+  }, [puedeCobrar]);
 
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<CategoriaProducto[]>([]);
@@ -389,17 +404,6 @@ export default function PuntoDeVenta() {
           <div className="flex flex-wrap items-center gap-2">
             {puedeCobrar && (
               <button
-                type="button"
-                onClick={() => setModalPedidosAbierto(true)}
-                className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-950 bg-zinc-100 hover:bg-white rounded-lg transition-colors whitespace-nowrap"
-                title="Ver pedidos para llevar, cobrar, imprimir factura o reimprimir comanda"
-              >
-                <Receipt className="w-3.5 h-3.5" />
-                <span>Ver Pedidos</span>
-              </button>
-            )}
-            {puedeCobrar && (
-              <button
                 onClick={() => setModalConfigComanda(true)}
                 className="h-9 inline-flex items-center gap-2 px-3 text-xs font-medium text-zinc-300 hover:text-white bg-zinc-900/60 hover:bg-zinc-800 border border-zinc-800 rounded-lg transition-colors whitespace-nowrap"
                 title="Configurar impresora y comandas"
@@ -437,8 +441,47 @@ export default function PuntoDeVenta() {
         </div>
       </header>
 
-      {/* Main Layout: Lista de Productos a la izquierda, Panel Ticket a la derecha (Sin cards) */}
-      <div className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 pb-36 md:px-8 lg:pb-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+      {puedeCobrar && (
+        <div className="max-w-6xl w-full mx-auto px-4 pt-5 md:px-8">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-900/70 border border-zinc-800/90">
+            <button
+              type="button"
+              onClick={() => setVistaParaLlevar("tomar")}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                vistaParaLlevar === "tomar"
+                  ? "bg-zinc-100 text-zinc-950"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Tomar Pedido
+            </button>
+            <button
+              type="button"
+              onClick={() => setVistaParaLlevar("pedidos")}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-2 ${
+                vistaParaLlevar === "pedidos"
+                  ? "bg-zinc-100 text-zinc-950"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <span>Pedidos Registrados</span>
+              {pendientesParaLlevar > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-zinc-950">
+                  {pendientesParaLlevar}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {vistaParaLlevar === "pedidos" && puedeCobrar ? (
+        <div className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 md:px-8">
+          <PedidosParaLlevarPanel onPendientesChange={setPendientesParaLlevar} />
+        </div>
+      ) : (
+      /* Main Layout: Lista de Productos a la izquierda, Panel Ticket a la derecha (Sin cards) */
+      <div className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 pb-36 md:pb-24 md:px-8 lg:pb-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* PANEL IZQUIERDO: CATÁLOGO DE PRODUCTOS (7 cols) */}
         <section className="lg:col-span-7 min-w-0 flex flex-col gap-4">
           {/* Categorías */}
@@ -574,8 +617,8 @@ export default function PuntoDeVenta() {
           )}
         </section>
 
-        {/* PANEL DERECHO: TICKET DE VENTA (5 cols en desktop, desplegable hacia arriba en móvil) */}
-        <section className="fixed bottom-[64px] left-0 right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl lg:static lg:bg-transparent lg:border-0 lg:border-l lg:border-zinc-800/80 lg:pl-6 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5 min-w-0 flex flex-col lg:sticky lg:top-24">
+        {/* PANEL DERECHO: TICKET DE VENTA (5 cols en desktop, desplegable hacia arriba en móvil y tablet) */}
+        <section className="fixed bottom-[64px] md:bottom-0 left-0 md:left-[var(--sidebar-offset,16rem)] right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl lg:static lg:left-auto lg:bottom-auto lg:bg-transparent lg:border-0 lg:border-l lg:border-zinc-800/80 lg:pl-6 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5 min-w-0 flex flex-col lg:sticky lg:top-24">
           {/* Barra inferior siempre visible en móvil */}
           <button
             type="button"
@@ -945,6 +988,7 @@ export default function PuntoDeVenta() {
           </div>
         </section>
       </div>
+      )}
 
       {/* MODAL DE PERSONALIZACIÓN DE ACOMPAÑANTES */}
       {personalizando && (
@@ -1319,39 +1363,6 @@ export default function PuntoDeVenta() {
         onCerrar={() => setModalConfigComanda(false)}
         onGuardado={(cfg) => setConfigComanda(cfg)}
       />
-
-      {/* MODAL PEDIDOS PARA LLEVAR / DOMICILIO (CAJA Y ADMIN) */}
-      {modalPedidosAbierto && puedeCobrar && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalPedidosAbierto(false);
-          }}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
-        >
-          <div className="bg-zinc-950 border border-zinc-800 rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
-              <div>
-                <h2 className="text-sm sm:text-base font-semibold text-zinc-100">
-                  Pedidos Para Llevar y Domicilio
-                </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Visualiza pedidos, cobra pendientes, imprime facturas o reimprime comandas para cocina
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalPedidosAbierto(false)}
-                className="text-zinc-400 hover:text-zinc-100 p-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 overflow-y-auto">
-              <PedidosParaLlevarPanel />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

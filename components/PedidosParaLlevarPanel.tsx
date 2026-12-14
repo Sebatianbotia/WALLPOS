@@ -335,139 +335,143 @@ export default function PedidosParaLlevarPanel({
           No hay pedidos para llevar o domicilio registrados con este filtro.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {pedidosFiltrados.map((p) => {
-            const pagado = p.estado === "pagada";
-            return (
-              <div
-                key={p._id}
-                className="bg-zinc-900/40 border border-zinc-800/90 rounded-xl p-4 flex flex-col justify-between gap-3"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-xs font-semibold text-zinc-100">
-                          {p.codigo}
-                        </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
-                          {p.tipoServicio === "domicilio" ? (
-                            <>
-                              <Truck className="w-2.5 h-2.5" />
-                              Domicilio
-                            </>
-                          ) : (
-                            <>
-                              <ShoppingBag className="w-2.5 h-2.5" />
-                              Para Llevar
-                            </>
-                          )}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                            pagado
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/20"
-                              : "bg-amber-500/15 text-amber-300 border border-amber-500/20"
-                          }`}
-                        >
-                          {pagado ? "Pagado" : "Pendiente de cobro"}
-                        </span>
-                      </div>
-                      <p className="text-sm font-medium text-zinc-100 mt-1 truncate">
+        <div className="overflow-x-auto border border-zinc-800/80 rounded-xl bg-zinc-900/20">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-zinc-800/80 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                <th className="py-3 px-4">Pedido</th>
+                <th className="py-3 px-3">Tipo</th>
+                <th className="py-3 px-3">Cliente / Notas</th>
+                <th className="py-3 px-3">Productos</th>
+                <th className="py-3 px-3">Estado</th>
+                <th className="py-3 px-3 text-right">Total</th>
+                <th className="py-3 px-4 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/60 text-xs">
+              {pedidosFiltrados.map((p) => {
+                const pagado = p.estado === "pagada";
+                const resumenItems = p.items
+                  .slice(0, 2)
+                  .map((it) => `${it.cantidad}x ${it.nombre}`)
+                  .join(", ");
+                const restantes = Math.max(0, p.items.length - 2);
+                return (
+                  <tr
+                    key={p._id}
+                    className="hover:bg-zinc-900/50 transition-colors align-middle"
+                  >
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <p className="font-mono font-semibold text-zinc-100">
+                        {p.codigo}
+                      </p>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        {formatearFechaHora(p.fechaHora)}
+                      </p>
+                    </td>
+
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
+                        {p.tipoServicio === "domicilio" ? (
+                          <>
+                            <Truck className="w-3 h-3" />
+                            Domicilio
+                          </>
+                        ) : (
+                          <>
+                            <ShoppingBag className="w-3 h-3" />
+                            Para Llevar
+                          </>
+                        )}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-3 max-w-[220px]">
+                      <p className="font-medium text-zinc-100 truncate">
                         {p.cliente}
                       </p>
-                      <p className="text-[11px] text-zinc-500">
-                        {formatearFechaHora(p.fechaHora)}
-                        {p.meseroNombre ? ` · Tomó: ${p.meseroNombre}` : ""}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-base font-semibold tabular-nums text-emerald-400">
-                        {formatearMoneda(p.total)}
-                      </p>
-                      <p className="text-[11px] text-zinc-500">
+                      {p.notas ? (
+                        <p className="text-[11px] text-amber-300/90 truncate mt-0.5">
+                          {p.notas}
+                        </p>
+                      ) : p.meseroNombre ? (
+                        <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                          Tomó: {p.meseroNombre}
+                        </p>
+                      ) : null}
+                    </td>
+
+                    <td className="py-3 px-3 max-w-[240px]">
+                      <p className="text-zinc-300 truncate">{resumenItems}</p>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
                         {p.items.reduce((s, i) => s + i.cantidad, 0)} ítem(s)
+                        {restantes > 0 ? ` (+${restantes} más)` : ""}
                       </p>
-                    </div>
-                  </div>
+                    </td>
 
-                  {/* Resumen corto de ítems */}
-                  <div className="bg-zinc-950/60 border border-zinc-800/70 rounded-lg px-3 py-2 space-y-1">
-                    {p.items.slice(0, 3).map((it) => (
-                      <div
-                        key={it.itemId}
-                        className="flex items-center justify-between text-xs text-zinc-300 gap-2"
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          pagado
+                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/20"
+                            : "bg-amber-500/15 text-amber-300 border border-amber-500/20"
+                        }`}
                       >
-                        <span className="truncate">
-                          <span className="font-semibold text-zinc-100">
-                            {it.cantidad}x
-                          </span>{" "}
-                          {it.nombre}
-                          {it.notas ? (
-                            <span className="text-amber-300/90 text-[11px]">
-                              {" "}
-                              ({it.notas})
-                            </span>
-                          ) : null}
-                        </span>
-                        <span className="text-zinc-400 tabular-nums shrink-0">
-                          {formatearMoneda(it.subtotal)}
-                        </span>
-                      </div>
-                    ))}
-                    {p.items.length > 3 && (
-                      <p className="text-[11px] text-zinc-500">
-                        + {p.items.length - 3} producto(s) más...
-                      </p>
-                    )}
-                    {p.notas && (
-                      <p className="text-[11px] text-amber-300/90 pt-1 border-t border-zinc-800/70">
-                        Nota: {p.notas}
-                      </p>
-                    )}
-                  </div>
-                </div>
+                        {pagado ? "Pagado" : "Pendiente"}
+                      </span>
+                    </td>
 
-                {/* Botones de acción */}
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setPedidoDetalle(p)}
-                    className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 inline-flex items-center gap-1.5"
-                  >
-                    <Eye className="w-3.5 h-3.5 text-zinc-400" />
-                    <span>Ver pedido</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => manejarImprimirFactura(p)}
-                    className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 inline-flex items-center gap-1.5"
-                  >
-                    <Receipt className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Imprimir Factura</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => manejarReimprimirComandaCocina(p)}
-                    className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 inline-flex items-center gap-1.5"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Comanda Cocina</span>
-                  </button>
-                  {!pagado && (
-                    <button
-                      type="button"
-                      onClick={() => abrirCobro(p)}
-                      className="h-8 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5 ml-auto"
-                    >
-                      <DollarSign className="w-3.5 h-3.5" />
-                      <span>Cobrar</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                    <td className="py-3 px-3 whitespace-nowrap text-right font-semibold tabular-nums text-emerald-400">
+                      {formatearMoneda(p.total)}
+                    </td>
+
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPedidoDetalle(p)}
+                          className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 inline-flex items-center gap-1"
+                          title="Ver detalle del pedido"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Ver</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => manejarImprimirFactura(p)}
+                          className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 inline-flex items-center gap-1"
+                          title="Imprimir factura"
+                        >
+                          <Receipt className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Factura</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => manejarReimprimirComandaCocina(p)}
+                          className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 inline-flex items-center gap-1"
+                          title="Reimprimir comanda para cocina"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Cocina</span>
+                        </button>
+                        {!pagado && (
+                          <button
+                            type="button"
+                            onClick={() => abrirCobro(p)}
+                            className="h-8 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold inline-flex items-center gap-1"
+                            title="Cobrar pedido"
+                          >
+                            <DollarSign className="w-3.5 h-3.5" />
+                            <span>Cobrar</span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 

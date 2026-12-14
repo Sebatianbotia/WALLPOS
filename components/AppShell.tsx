@@ -22,6 +22,13 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--sidebar-offset",
+      sidebarCollapsed ? "4rem" : "16rem"
+    );
+  }, [sidebarCollapsed]);
+
   function toggleSidebar() {
     setSidebarCollapsed((prev) => {
       const next = !prev;

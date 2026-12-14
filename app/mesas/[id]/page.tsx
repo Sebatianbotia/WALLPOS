@@ -537,9 +537,9 @@ export default function MesaDetallePage({
       </header>
 
       {/* Main Split */}
-      <div className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 pb-36 md:px-8 lg:pb-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 pb-36 md:pb-24 md:px-8 lg:pb-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Menú (7 cols) */}
-        <section className="lg:col-span-7 space-y-4">
+        <section className="lg:col-span-7 min-w-0 space-y-4">
           {/* Categorías */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             <button
@@ -625,8 +625,8 @@ export default function MesaDetallePage({
           </div>
         </section>
 
-        {/* Comandero de Mesa (5 cols en desktop, desplegable hacia arriba en móvil) */}
-        <section className="fixed bottom-[64px] left-0 right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl lg:static lg:bg-transparent lg:border-0 lg:border-l lg:border-zinc-800/80 lg:pl-6 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5 lg:sticky lg:top-20">
+        {/* Comandero de Mesa (5 cols en desktop, desplegable hacia arriba en móvil y tablet) */}
+        <section className="fixed bottom-[64px] md:bottom-0 left-0 md:left-[var(--sidebar-offset,16rem)] right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl lg:static lg:left-auto lg:bottom-auto lg:bg-transparent lg:border-0 lg:border-l lg:border-zinc-800/80 lg:pl-6 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5 min-w-0 lg:sticky lg:top-20">
           {/* Barra inferior siempre visible en móvil */}
           <button
             type="button"

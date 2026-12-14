@@ -469,8 +469,8 @@ export default function PaginaObsequios() {
               )}
             </div>
 
-            {/* Carrito de Obsequio (5 cols en desktop, desplegable hacia arriba en móvil) */}
-            <div className="fixed bottom-[64px] left-0 right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl lg:static lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5">
+            {/* Carrito de Obsequio (5 cols en desktop, desplegable hacia arriba en móvil y tablet) */}
+            <div className="fixed bottom-[64px] md:bottom-0 left-0 md:left-[var(--sidebar-offset,16rem)] right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl lg:static lg:left-auto lg:bottom-auto lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5 min-w-0">
               {/* Barra inferior siempre visible en móvil */}
               <button
                 type="button"

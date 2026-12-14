@@ -27,7 +27,6 @@ import {
   formatearFechaHora,
   obtenerInfoMetodoPago,
 } from "@/lib/formatters";
-import PedidosParaLlevarPanel from "@/components/PedidosParaLlevarPanel";
 import { useAuth } from "@/components/AuthProvider";
 import { hasPermission } from "@/lib/roles";
 
@@ -51,8 +50,6 @@ const MOTIVOS_SUGERIDOS: Record<TipoMovimientoCaja, string[]> = {
 export default function PaginaCaja() {
   const { user } = useAuth();
   const puedeVerVentas = hasPermission(user?.rol, "ver_ventas");
-  const [vistaCaja, setVistaCaja] = useState<"movimientos" | "para_llevar">("movimientos");
-  const [pendientesParaLlevar, setPendientesParaLlevar] = useState(0);
   const [movimientos, setMovimientos] = useState<MovimientoCaja[]>([]);
   const [metricas, setMetricas] = useState<MetricasCaja>({
     totalIngresos: 0,
@@ -159,19 +156,6 @@ export default function PaginaCaja() {
   useEffect(() => {
     cargarMovimientos(periodo, fechaInicio, fechaFin, busqueda, tipoFiltro, metodoPago);
   }, [periodo, tipoFiltro, metodoPago]);
-
-  useEffect(() => {
-    fetch("/api/ordenes?scope=llevar_caja", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.pedidos)) {
-          setPendientesParaLlevar(
-            data.pedidos.filter((p: { estado: string }) => p.estado !== "pagada").length
-          );
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   function handlePeriodoChange(nuevoPeriodo: PeriodoFiltro) {
     setPeriodo(nuevoPeriodo);
@@ -338,44 +322,6 @@ export default function PaginaCaja() {
 
       {/* Contenido plano sin cards */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 md:px-8 space-y-6">
-        {/* Pestañas de Caja */}
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-900/70 border border-zinc-800/90">
-          <button
-            type="button"
-            onClick={() => setVistaCaja("movimientos")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              vistaCaja === "movimientos"
-                ? "bg-zinc-100 text-zinc-950"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            Movimientos de Caja
-          </button>
-          <button
-            type="button"
-            onClick={() => setVistaCaja("para_llevar")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-2 ${
-              vistaCaja === "para_llevar"
-                ? "bg-zinc-100 text-zinc-950"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <span>Pedidos Para Llevar / Domicilio</span>
-            {pendientesParaLlevar > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-zinc-950">
-                {pendientesParaLlevar}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {vistaCaja === "para_llevar" ? (
-          <PedidosParaLlevarPanel
-            onCobroExitoso={() => cargarMovimientos()}
-            onPendientesChange={setPendientesParaLlevar}
-          />
-        ) : (
-          <>
         {/* Métricas planas */}
         <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-x-4 gap-y-5 xl:gap-x-0 xl:gap-y-0 xl:divide-x xl:divide-zinc-800/70 pb-6 border-b border-zinc-800/80">
           <div className="xl:pr-5 min-w-0 flex flex-col justify-between">
@@ -827,8 +773,6 @@ export default function PaginaCaja() {
             </div>
           )}
         </section>
-          </>
-        )}
       </main>
 
       {/* Modal Nuevo Movimiento */}
