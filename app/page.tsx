@@ -376,9 +376,18 @@ export default function PuntoDeVenta() {
       setVentaRealizada(ventaGuardada);
       vaciarCarrito();
 
-      // Si la generación de comandas está activada, imprimir automáticamente
+      // Si la generación de comandas está activada, imprimir o encolar según el rol configurado
       if (configComanda.activada) {
-        imprimirComanda(ventaGuardada, configComanda);
+        const rolImpresion = configComanda.rolImpresionComanda || "cajero";
+        if (user?.rol && user.rol !== rolImpresion) {
+          await encolarImpresionComandaVenta(
+            ventaGuardada,
+            configComanda,
+            user.nombre || "Usuario"
+          );
+        } else {
+          await imprimirComanda(ventaGuardada, configComanda);
+        }
       }
     } catch (error: any) {
       alert(error?.message || "Ocurrió un error al procesar la venta.");
@@ -618,12 +627,16 @@ export default function PuntoDeVenta() {
         </section>
 
         {/* PANEL DERECHO: TICKET DE VENTA (5 cols en desktop, desplegable hacia arriba en móvil y tablet) */}
-        <section className="fixed bottom-[64px] md:bottom-0 left-0 md:left-[var(--sidebar-offset,16rem)] right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl lg:static lg:left-auto lg:bottom-auto lg:bg-transparent lg:border-0 lg:border-l lg:border-zinc-800/80 lg:pl-6 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5 min-w-0 flex flex-col lg:sticky lg:top-24">
+        <section
+          className={`fixed bottom-[64px] md:bottom-0 left-0 md:left-[var(--sidebar-offset,16rem)] right-0 z-40 bg-[#0d0d0d] border-t border-zinc-700/80 rounded-t-2xl shadow-2xl flex flex-col ${
+            ordenMovilAbierta ? "max-h-[calc(100dvh-64px)] md:max-h-[100dvh]" : ""
+          } lg:static lg:left-auto lg:bottom-auto lg:max-h-none lg:bg-transparent lg:border-0 lg:border-l lg:border-zinc-800/80 lg:pl-6 lg:rounded-none lg:shadow-none lg:z-auto lg:col-span-5 min-w-0 lg:sticky lg:top-24`}
+        >
           {/* Barra inferior siempre visible en móvil */}
           <button
             type="button"
             onClick={() => setOrdenMovilAbierta((prev) => !prev)}
-            className="lg:hidden w-full px-4 py-4 flex items-center justify-between gap-3 text-left"
+            className="lg:hidden shrink-0 w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -661,7 +674,7 @@ export default function PuntoDeVenta() {
           <div
             className={`${
               ordenMovilAbierta
-                ? "max-h-[78vh] overflow-y-auto px-4 pb-6 pt-3 border-t border-zinc-800/70"
+                ? "flex-1 min-h-0 overflow-y-auto px-4 pb-6 pt-3 border-t border-zinc-800/70"
                 : "hidden"
             } lg:block lg:p-0 lg:max-h-none lg:overflow-visible lg:border-0 divide-y divide-zinc-800/80`}
           >
@@ -929,7 +942,7 @@ export default function PuntoDeVenta() {
                     <input
                       type="number"
                       min={0}
-                      value={descuento}
+                      value={descuento === 0 ? "" : descuento}
                       onChange={(e) => setDescuento(Math.max(0, Number(e.target.value) || 0))}
                       placeholder="0"
                       className="w-full h-9 bg-zinc-950 border border-zinc-800 rounded-lg px-3 text-xs text-zinc-100"
@@ -940,7 +953,7 @@ export default function PuntoDeVenta() {
                         type="number"
                         min={0}
                         max={100}
-                        value={descuentoPctInput}
+                        value={descuentoPctInput === 0 ? "" : descuentoPctInput}
                         onChange={(e) => {
                           const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
                           setDescuentoPctInput(pct);

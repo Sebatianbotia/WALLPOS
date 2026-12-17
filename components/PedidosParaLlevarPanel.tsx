@@ -658,7 +658,8 @@ export default function PedidosParaLlevarPanel({
                     <input
                       type="number"
                       min={0}
-                      value={montoRecibido}
+                      value={montoRecibido === 0 ? "" : montoRecibido}
+                      placeholder="0"
                       onChange={(e) =>
                         setMontoRecibido(Math.max(0, Number(e.target.value) || 0))
                       }
