@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import crypto from "crypto";
 import { syncObsequiosToR2 } from "@/lib/r2";
+import { getSessionUser } from "@/lib/auth-server";
 import {
   ProductoObsequio,
   RegistroObsequio,
@@ -142,6 +143,16 @@ function obtenerRangoFechas(
 }
 
 export async function GET(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+  }
+  if (user.rol !== "admin" && !user.puedeEntregarObsequios) {
+    return NextResponse.json(
+      { error: "No tienes permiso para acceder a Obsequios." },
+      { status: 403 }
+    );
+  }
   const params = req.nextUrl.searchParams;
   const periodo = params.get("periodo") || "hoy";
   const fechaInicio = params.get("fechaInicio");
@@ -211,6 +222,16 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+  }
+  if (user.rol !== "admin" && !user.puedeEntregarObsequios) {
+    return NextResponse.json(
+      { error: "No tienes permiso para entregar obsequios." },
+      { status: 403 }
+    );
+  }
   try {
     const body = await req.json();
     const db = readDb();

@@ -7,6 +7,7 @@ export interface Usuario {
   passwordHash: string;
   rol: RolUsuario;
   activo: boolean;
+  puedeEntregarObsequios?: boolean;
   creadoEn: string;
 }
 

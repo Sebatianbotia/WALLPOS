@@ -279,18 +279,11 @@ export function construirObsequioEscPos(
   b.line("-".repeat(ancho));
 
   for (const item of registro.items || []) {
-    const precio =
-      item.precioEspecial === 0 ? "GRATIS" : formatearMoneda(item.subtotal);
-    b.line(ajustarDosColumnas(`${item.cantidad}x ${item.nombre.toUpperCase()}`, precio, ancho));
+    for (const l of envolverLinea(`${item.cantidad}x ${item.nombre.toUpperCase()}`, ancho)) {
+      b.bold(true).line(l).bold(false);
+    }
   }
   b.line("-".repeat(ancho));
-  b.bold(true).line(
-    ajustarDosColumnas(
-      "VALOR:",
-      registro.total === 0 ? "GRATUITO ($0)" : formatearMoneda(registro.total),
-      ancho
-    )
-  ).bold(false);
 
   if (registro.motivo && registro.motivo.trim()) {
     for (const l of envolverLinea(`MOTIVO: ${registro.motivo}`, ancho)) {

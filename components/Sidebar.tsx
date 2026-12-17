@@ -110,7 +110,11 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
   }
 
   const visibleItems = (
-    user ? NAV_ITEMS.filter((item) => canAccessPage(user.rol, item.href)) : []
+    user
+      ? NAV_ITEMS.filter((item) =>
+          canAccessPage(user.rol, item.href, user.puedeEntregarObsequios)
+        )
+      : []
   ).filter((item) => moduloCocinaActivo || item.href !== "/cocina");
 
   const roleMeta = user ? ROLES_META[user.rol] : null;

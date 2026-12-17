@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { ConfiguracionComanda, CloudBackupStatus, CloudBackupFile, ReglaDescuento } from "@/types";
+import { ConfiguracionComanda, CloudBackupStatus, CloudBackupFile, ReglaDescuento, UsuarioPublico } from "@/types";
 import { DIAS_SEMANA_CORTOS } from "@/lib/descuentos";
 import UsuariosRolesPanel from "@/components/UsuariosRolesPanel";
 import { useAuth } from "@/components/AuthProvider";
@@ -56,6 +56,46 @@ export default function PaginaConfiguracion() {
   const [descValor, setDescValor] = useState<string>("10");
   const [descDias, setDescDias] = useState<number[]>([]);
   const [descFecha, setDescFecha] = useState("");
+  const [usuariosSistema, setUsuariosSistema] = useState<UsuarioPublico[]>([]);
+  const [actualizandoObsequioUserId, setActualizandoObsequioUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/usuarios", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setUsuariosSistema(data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function togglePermisoObsequios(usuario: UsuarioPublico) {
+    setActualizandoObsequioUserId(usuario._id);
+    setErrorMsg(null);
+    try {
+      const nuevoEstado = !usuario.puedeEntregarObsequios;
+      const res = await fetch(`/api/usuarios/${usuario._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ puedeEntregarObsequios: nuevoEstado }),
+      });
+      if (!res.ok) throw new Error("No se pudo actualizar el permiso");
+      const actualizado: UsuarioPublico = await res.json();
+      setUsuariosSistema((prev) =>
+        prev.map((u) => (u._id === actualizado._id ? actualizado : u))
+      );
+      setMensajeExito(
+        nuevoEstado
+          ? `${usuario.nombre} ahora puede entregar obsequios.`
+          : `Se retiró el permiso de obsequios a ${usuario.nombre}.`
+      );
+    } catch {
+      setErrorMsg("Error al actualizar el permiso de obsequios.");
+    } finally {
+      setActualizandoObsequioUserId(null);
+    }
+  }
 
   useEffect(() => {
     setPropinaPctInput(String(propinaSugeridaPct ?? 10));
@@ -849,6 +889,62 @@ export default function PaginaConfiguracion() {
                 </div>
               )}
             </section>
+
+            {/* Permisos para entregar Obsequios */}
+            <section className="space-y-4">
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  Permisos para entregar Obsequios
+                </h2>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Por defecto solo el Administrador puede acceder a Obsequios. Habilita aquí qué otros usuarios pueden registrar y entregar obsequios.
+                </p>
+              </div>
+
+              {usuariosSistema.filter((u) => u.rol !== "admin" && u.activo).length === 0 ? (
+                <p className="text-xs text-zinc-500 py-2">
+                  No hay otros usuarios activos registrados.
+                </p>
+              ) : (
+                <div className="divide-y divide-zinc-800/70 border border-zinc-800/80 rounded-xl overflow-hidden bg-zinc-900/20">
+                  {usuariosSistema
+                    .filter((u) => u.rol !== "admin" && u.activo)
+                    .map((u) => {
+                      const habilitado = Boolean(u.puedeEntregarObsequios);
+                      const cargandoItem = actualizandoObsequioUserId === u._id;
+                      return (
+                        <div
+                          key={u._id}
+                          className="px-4 py-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-zinc-100 truncate">
+                              {u.nombre}
+                            </p>
+                            <p className="text-[11px] text-zinc-500 capitalize">
+                              @{u.username} · {u.rol}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={cargandoItem}
+                            onClick={() => togglePermisoObsequios(u)}
+                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 disabled:opacity-50 ${
+                              habilitado ? "bg-emerald-500" : "bg-zinc-700"
+                            }`}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                                habilitado ? "translate-x-5" : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </section>
           </div>
         )}
 
@@ -1543,6 +1639,62 @@ export default function PaginaConfiguracion() {
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </section>
+
+            {/* Permisos para entregar Obsequios */}
+            <section className="space-y-4">
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  Permisos para entregar Obsequios
+                </h2>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Por defecto solo el Administrador puede acceder a Obsequios. Habilita aquí qué otros usuarios pueden registrar y entregar obsequios.
+                </p>
+              </div>
+
+              {usuariosSistema.filter((u) => u.rol !== "admin" && u.activo).length === 0 ? (
+                <p className="text-xs text-zinc-500 py-2">
+                  No hay otros usuarios activos registrados.
+                </p>
+              ) : (
+                <div className="divide-y divide-zinc-800/70 border border-zinc-800/80 rounded-xl overflow-hidden bg-zinc-900/20">
+                  {usuariosSistema
+                    .filter((u) => u.rol !== "admin" && u.activo)
+                    .map((u) => {
+                      const habilitado = Boolean(u.puedeEntregarObsequios);
+                      const cargandoItem = actualizandoObsequioUserId === u._id;
+                      return (
+                        <div
+                          key={u._id}
+                          className="px-4 py-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-zinc-100 truncate">
+                              {u.nombre}
+                            </p>
+                            <p className="text-[11px] text-zinc-500 capitalize">
+                              @{u.username} · {u.rol}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={cargandoItem}
+                            onClick={() => togglePermisoObsequios(u)}
+                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 disabled:opacity-50 ${
+                              habilitado ? "bg-emerald-500" : "bg-zinc-700"
+                            }`}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                                habilitado ? "translate-x-5" : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      );
+                    })}
                 </div>
               )}
             </section>

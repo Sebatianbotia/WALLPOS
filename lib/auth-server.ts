@@ -10,6 +10,7 @@ export interface SessionUser {
   username: string;
   nombre: string;
   rol: RolUsuario;
+  puedeEntregarObsequios?: boolean;
   sessionId?: string;
 }
 
@@ -27,11 +28,15 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   }
 
   const rol = (payload.rol as RolUsuario) || "admin";
+  const userId = String(payload.sub || payload.username || "admin");
+  const usuarioDb = usuariosService.obtenerPorId(userId);
   return {
-    _id: String(payload.sub || payload.username || "admin"),
+    _id: userId,
     username: String(payload.username || "admin"),
     nombre: String(payload.nombre || payload.username || "Administrador"),
     rol,
+    puedeEntregarObsequios:
+      rol === "admin" || Boolean(usuarioDb?.puedeEntregarObsequios),
     sessionId,
   };
 }

@@ -706,18 +706,11 @@ export function generarHtmlComandaObsequio(
 
   const itemsHtml = (registro.items || [])
     .map((item) => {
-      const etiquetaPrecio = item.esGratuito
-        ? "GRATIS ($0)"
-        : `ESP: ${formatearMoneda(item.precioEspecial)}`;
       return `
         <div class="obs-item">
           <div class="obs-item-top">
             <span class="obs-cant">${item.cantidad}x</span>
             <span class="obs-nombre">${escapeHtml(item.nombre)}</span>
-          </div>
-          <div class="obs-badge-row">
-            <span class="obs-badge">${etiquetaPrecio}</span>
-            <span class="obs-normal">Normal: ${formatearMoneda(item.precioNormal)}</span>
           </div>
         </div>
       `;
@@ -838,17 +831,6 @@ export function generarHtmlComandaObsequio(
   ${registro.creadoPor ? `<div class="meta"><b>AUTORIZÓ:</b> ${escapeHtml(registro.creadoPor)}</div>` : ""}
   <div class="linea"></div>
   <div>${itemsHtml}</div>
-  <div class="linea"></div>
-  <div class="totales">
-    <div class="totales-fila">
-      <span>Valor comercial:</span>
-      <span>${formatearMoneda(registro.valorComercial)}</span>
-    </div>
-    <div class="totales-final">
-      <span>TOTAL COBRADO:</span>
-      <span>${registro.total === 0 ? "GRATUITO ($0)" : formatearMoneda(registro.total)}</span>
-    </div>
-  </div>
   <div class="linea"></div>
   <div class="pie">*** NO CONTABILIZA EN VENTAS ***</div>
 </body>

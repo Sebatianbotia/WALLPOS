@@ -9,6 +9,7 @@ export interface ClientUser {
   username: string;
   nombre: string;
   rol: RolUsuario;
+  puedeEntregarObsequios?: boolean;
 }
 
 interface AuthContextValue {

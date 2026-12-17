@@ -75,7 +75,11 @@ export function getHomeRouteForRole(rol: RolUsuario | undefined | null): string 
   return ROLES_META[rol]?.homeRoute || "/mesas";
 }
 
-export function canAccessPage(rol: RolUsuario | undefined | null, pathname: string): boolean {
+export function canAccessPage(
+  rol: RolUsuario | undefined | null,
+  pathname: string,
+  puedeEntregarObsequios?: boolean
+): boolean {
   if (!rol) return false;
   if (rol === "admin") return true;
 
@@ -98,7 +102,7 @@ export function canAccessPage(rol: RolUsuario | undefined | null, pathname: stri
     return hasPermission(rol, "ver_ventas");
   }
   if (pathname === "/obsequios" || pathname.startsWith("/obsequios/")) {
-    return false;
+    return Boolean(puedeEntregarObsequios);
   }
   if (pathname === "/productos" || pathname.startsWith("/productos/")) {
     return hasPermission(rol, "editar_menu");

@@ -117,6 +117,7 @@ export const usuariosService = {
       nombre?: string;
       rol?: RolUsuario;
       activo?: boolean;
+      puedeEntregarObsequios?: boolean;
       password?: string;
     }
   ): UsuarioPublico | null {
@@ -154,6 +155,10 @@ export const usuariosService = {
       nombre: datos.nombre !== undefined ? datos.nombre.trim() || actual.nombre : actual.nombre,
       rol: proximoRol,
       activo: proximoActivo,
+      puedeEntregarObsequios:
+        datos.puedeEntregarObsequios !== undefined
+          ? Boolean(datos.puedeEntregarObsequios)
+          : actual.puedeEntregarObsequios,
       passwordHash:
         datos.password && datos.password.length >= 4
           ? hashPassword(datos.password)

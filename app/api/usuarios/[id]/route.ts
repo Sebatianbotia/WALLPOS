@@ -13,14 +13,21 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { nombre, rol, activo, password } = body as {
+    const { nombre, rol, activo, puedeEntregarObsequios, password } = body as {
       nombre?: string;
       rol?: RolUsuario;
       activo?: boolean;
+      puedeEntregarObsequios?: boolean;
       password?: string;
     };
 
-    const actualizado = usuariosService.actualizar(id, { nombre, rol, activo, password });
+    const actualizado = usuariosService.actualizar(id, {
+      nombre,
+      rol,
+      activo,
+      puedeEntregarObsequios,
+      password,
+    });
     if (!actualizado) {
       return NextResponse.json({ error: "Usuario no encontrado." }, { status: 404 });
     }

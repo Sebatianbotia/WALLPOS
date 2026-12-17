@@ -829,52 +829,6 @@ export default function PaginaProductos() {
                 </div>
               </div>
 
-              {/* ASIGNACIÓN DE GRUPOS DE ACOMPAÑANTES */}
-              <div className="pt-3 border-t border-zinc-800 space-y-2">
-                <label className="text-xs font-medium text-zinc-300 block">
-                  Acompañantes que incluye este producto
-                </label>
-                <p className="text-[11px] text-zinc-500">
-                  Marca los grupos de opciones que se deberán seleccionar al vender este producto.
-                </p>
-
-                {grupos.length === 0 ? (
-                  <p className="text-xs text-zinc-500 py-2">
-                    No tienes grupos de acompañantes creados. Puedes crearlos en la pestaña &quot;Acompañantes&quot;.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-zinc-800/70 max-h-44 overflow-y-auto pr-1">
-                    {grupos.map((g) => {
-                      const seleccionado = gruposSeleccionadosCrear.includes(g._id);
-                      return (
-                        <button
-                          key={g._id}
-                          type="button"
-                          onClick={() => toggleGrupoCrear(g._id)}
-                          className="w-full text-left py-2.5 text-xs flex items-center justify-between gap-3 hover:bg-zinc-800/30 px-1.5 rounded-md transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <span className="font-medium text-zinc-200 block">{g.nombre}</span>
-                            <span className="text-[11px] text-zinc-500 block truncate max-w-xs">
-                              {g.opciones.join(", ")}
-                            </span>
-                          </div>
-                          <div
-                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                              seleccionado
-                                ? "bg-zinc-100 border-zinc-100 text-zinc-950"
-                                : "border-zinc-700 bg-zinc-950"
-                            }`}
-                          >
-                            {seleccionado && <Check className="w-3 h-3" />}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
               <div className="flex gap-2 justify-end pt-3 border-t border-zinc-800">
                 <button
                   type="button"
