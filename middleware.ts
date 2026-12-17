@@ -76,7 +76,10 @@ export async function middleware(request: NextRequest) {
     );
   }
 
-  if (isValid && !isPublicPage && !canAccessPage(rol, pathname)) {
+  const esRutaObsequios =
+    pathname === "/obsequios" || pathname.startsWith("/obsequios/");
+
+  if (isValid && !isPublicPage && !esRutaObsequios && !canAccessPage(rol, pathname)) {
     return applySecurityHeaders(
       NextResponse.redirect(new URL(getHomeRouteForRole(rol), request.url))
     );

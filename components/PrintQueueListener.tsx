@@ -17,6 +17,7 @@ import {
 export default function PrintQueueListener() {
   const { user } = useAuth();
   const procesandoRef = useRef(false);
+  const impresosRef = useRef<Set<string>>(new Set());
   const [pedirVinculacionSerial, setPedirVinculacionSerial] = useState(false);
 
   useEffect(() => {
@@ -26,6 +27,8 @@ export default function PrintQueueListener() {
 
     const imprimirTrabajo = async (trabajo: any) => {
       if (!activo || !trabajo?.id) return;
+      if (impresosRef.current.has(trabajo.id)) return;
+      impresosRef.current.add(trabajo.id);
       try {
         await fetch("/api/impresion", {
           method: "PATCH",
@@ -84,6 +87,9 @@ export default function PrintQueueListener() {
       const iniciarEscucha = () => {
         cargarPendientesIniciales();
         const eventSource = new EventSource("/api/impresion/stream");
+        eventSource.onopen = () => {
+          cargarPendientesIniciales();
+        };
         eventSource.onmessage = (event) => {
           try {
             const trabajo = JSON.parse(event.data);
@@ -92,7 +98,11 @@ export default function PrintQueueListener() {
             // Ignorar mensajes malformados
           }
         };
+        const fallbackInterval = setInterval(() => {
+          cargarPendientesIniciales();
+        }, 4000);
         return () => {
+          clearInterval(fallbackInterval);
           eventSource.close();
         };
       };
