@@ -817,9 +817,9 @@ export default function MesaDetallePage({
                       imprimirComandaOrden(orden, itemsActivos, configComanda);
                     }
                   }}
-                  className="text-[11px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1"
+                  className="h-8 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-xs font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
                 >
-                  <Printer className="w-3 h-3" /> Reimprimir
+                  <Printer className="w-3.5 h-3.5 text-amber-400" /> Reimprimir Comanda
                 </button>
               )}
             </div>

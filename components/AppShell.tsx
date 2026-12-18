@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import CloudSyncManager from "@/components/CloudSyncManager";
 import PrintQueueListener from "@/components/PrintQueueListener";
+import CajaSingleSessionGuard from "@/components/CajaSingleSessionGuard";
 import { AuthProvider, useAuth } from "@/components/AuthProvider";
 
 function AppShellInner({ children }: { children: React.ReactNode }) {
@@ -49,6 +50,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     <>
       {puedeSincronizar && <CloudSyncManager />}
       {puedeSincronizar && <PrintQueueListener />}
+      {puedeSincronizar && <CajaSingleSessionGuard />}
       <Sidebar collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
       <div
         className={`flex-1 min-w-0 relative min-h-screen overflow-y-auto overflow-x-hidden transition-all duration-200 ${
