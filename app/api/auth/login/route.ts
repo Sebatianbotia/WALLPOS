@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { signJWT } from "@/lib/auth";
 import { usuariosService } from "@/services/usuarios.service";
 import { getHomeRouteForRole } from "@/lib/roles";
+import { setActiveCajaSession } from "@/lib/cajaSesion";
 
 const MAX_ATTEMPTS = 10;
 const WINDOW_MS = 15 * 60 * 1000; // 15 minutos
@@ -58,6 +59,23 @@ export async function POST(request: Request) {
     if (usuario) {
       failedAttempts.delete(clientKey);
 
+      if (usuario.rol === "cajero") {
+        const abierta = usuariosService.obtenerSesionCajero();
+        if (abierta && body?.cerrarOtraCaja !== true) {
+          return NextResponse.json(
+            {
+              error: "Ya hay una sesión de Caja abierta.",
+              cajaAbierta: {
+                nombre: abierta.nombre,
+                dispositivo: abierta.dispositivo,
+                ultimoAcceso: abierta.ultimoAcceso,
+              },
+            },
+            { status: 409 }
+          );
+        }
+      }
+
       const userAgent = request.headers.get("user-agent") || "";
       const dispositivo = userAgent.includes("Electron")
         ? "App Escritorio"
@@ -66,6 +84,8 @@ export async function POST(request: Request) {
         : "Navegador Web";
 
       const sesion = usuariosService.registrarSesion(usuario, dispositivo);
+      // La pestaña de la sesión reemplazada deja de ser la Caja activa de inmediato
+      if (usuario.rol === "cajero") setActiveCajaSession(null);
 
       const token = await signJWT({
         jti: sesion._id,

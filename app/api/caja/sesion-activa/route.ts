@@ -22,7 +22,11 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
-    return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+    // El middleware ya descartó los tokens vencidos: este fue cerrado desde otro lugar
+    return NextResponse.json(
+      { error: "La sesión fue cerrada.", sesionCerrada: true },
+      { status: 401 }
+    );
   }
 
   try {

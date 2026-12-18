@@ -29,7 +29,16 @@ export default function CajaSingleSessionGuard() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ clientId, action: "heartbeat" }),
         });
-        if (!res.ok || !activo) return;
+        if (!activo) return;
+        if (res.status === 401) {
+          activo = false;
+          const datos = await res.json().catch(() => null);
+          // Borra el token de este equipo; si no, /login lo devolvería al sistema
+          await fetch("/api/auth/logout", { method: "POST" });
+          window.location.replace(datos?.sesionCerrada ? "/login?motivo=caja" : "/login");
+          return;
+        }
+        if (!res.ok) return;
         const data = await res.json();
         setOcupadaPorOtro(Boolean(data?.ocupadaPorOtro));
       } catch {
@@ -82,7 +91,7 @@ export default function CajaSingleSessionGuard() {
         </div>
         <div className="space-y-1.5">
           <h2 className="text-base font-semibold text-zinc-100">
-            Caja está abierta en otro dispositivo o pestaña
+            Caja está abierta en otra pestaña
           </h2>
           <p className="text-xs text-zinc-400 leading-relaxed">
             Solo puede haber una sesión de Caja activa al mismo tiempo para evitar impresiones duplicadas.

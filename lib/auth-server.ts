@@ -23,11 +23,11 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!payload) return null;
 
   const sessionId = typeof payload.jti === "string" ? payload.jti : undefined;
-  if (sessionId && !usuariosService.validarYTocarSesion(sessionId)) {
+  const rol = (payload.rol as RolUsuario) || "admin";
+  if (!usuariosService.validarYTocarSesion(sessionId, rol)) {
     return null;
   }
 
-  const rol = (payload.rol as RolUsuario) || "admin";
   const userId = String(payload.sub || payload.username || "admin");
   const usuarioDb = usuariosService.obtenerPorId(userId);
   return {

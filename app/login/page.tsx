@@ -1,20 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, User, Loader2, LogIn, Store } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+
+interface CajaAbierta {
+  nombre: string;
+  dispositivo?: string;
+  ultimoAcceso: string;
+}
+
+function describirUltimoUso(iso: string): string {
+  const minutos = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (minutos < 2) return "en uso ahora";
+  if (minutos < 60) return `último uso hace ${minutos} min`;
+  return `último uso hace ${Math.floor(minutos / 60)} h`;
+}
 
 export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
+  const [cajaAbierta, setCajaAbierta] = useState<CajaAbierta | null>(null);
   const router = useRouter();
   const { refreshUser } = useAuth();
 
-  async function handleLogin(e: React.FormEvent) {
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("motivo") === "caja") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- la URL solo existe en el navegador
+      setError("Tu sesión de Caja se cerró: se abrió en otro equipo o la cerró un administrador.");
+    }
+  }, []);
+
+  function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    iniciarSesion(false);
+  }
+
+  async function iniciarSesion(cerrarOtraCaja: boolean) {
     setError("");
     setCargando(true);
 
@@ -24,7 +49,7 @@ export default function LoginPage() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, cerrarOtraCaja }),
       });
 
       if (res.ok) {
@@ -34,7 +59,8 @@ export default function LoginPage() {
         router.refresh();
       } else {
         const data = await res.json();
-        setError(data.error || "Credenciales incorrectas");
+        setCajaAbierta(res.status === 409 && data.cajaAbierta ? data.cajaAbierta : null);
+        if (!data.cajaAbierta) setError(data.error || "Credenciales incorrectas");
         setCargando(false);
       }
     } catch {
@@ -61,6 +87,40 @@ export default function LoginPage() {
           </p>
         </div>
 
+        {cajaAbierta ? (
+          <div role="alertdialog" aria-labelledby="caja-abierta" className="space-y-5">
+            <div className="space-y-1.5">
+              <h2 id="caja-abierta" className="text-sm font-semibold text-zinc-100">
+                Ya hay una sesión de Caja abierta
+              </h2>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                {cajaAbierta.nombre} · {cajaAbierta.dispositivo || "Otro equipo"} ·{" "}
+                {describirUltimoUso(cajaAbierta.ultimoAcceso)}
+              </p>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Si entras aquí, esa sesión se cerrará y perderá lo que no haya guardado.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={cargando}
+                onClick={() => setCajaAbierta(null)}
+                className="flex-1 h-10 border border-zinc-800 hover:border-zinc-600 text-zinc-300 text-xs font-semibold rounded-lg transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={cargando}
+                onClick={() => iniciarSesion(true)}
+                className="flex-1 h-10 bg-zinc-100 hover:bg-white disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold rounded-lg transition-colors"
+              >
+                {cargando ? "Entrando..." : "Cerrarla y entrar"}
+              </button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleLogin} className="space-y-5">
           {error && (
             <div className="border-l-2 border-red-500 pl-3 py-1 text-xs text-red-400">
@@ -120,6 +180,7 @@ export default function LoginPage() {
             )}
           </button>
         </form>
+        )}
       </div>
     </div>
   );

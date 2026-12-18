@@ -2,6 +2,9 @@ import { readDb, writeDb, generateId } from "@/lib/localdb";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { RolUsuario, SesionUsuario, Usuario, UsuarioPublico } from "@/types";
 
+/** Duración del token de acceso (24 h): pasado ese tiempo la sesión ya no sirve aunque siga marcada activa. */
+const DURACION_TOKEN_MS = 24 * 60 * 60 * 1000;
+
 const ROLES_VALIDOS: RolUsuario[] = ["admin", "cajero", "mesero", "cocina"];
 
 function toPublico(u: Usuario): UsuarioPublico {
@@ -195,11 +198,20 @@ export const usuariosService = {
   registrarSesion(usuario: UsuarioPublico, dispositivo?: string): SesionUsuario {
     const db = readDb();
     const ahora = new Date().toISOString();
-    // Limpiar sesiones antiguas (> 7 días) o inactivas antiguas
+    // Limpiar sesiones antiguas (> 7 días). Las cerradas se conservan mientras su token siga
+    // vigente: sin el registro, ese token volvería a ser aceptado.
     const limite = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const sesionesLimpias = (db.sesiones || []).filter(
-      (s) => s.activa && new Date(s.ultimoAcceso).getTime() > limite
-    );
+    const limiteToken = Date.now() - DURACION_TOKEN_MS;
+    const sesionesLimpias = (db.sesiones || [])
+      .filter((s) =>
+        s.activa
+          ? new Date(s.ultimoAcceso).getTime() > limite
+          : new Date(s.creadaAt).getTime() > limiteToken
+      )
+      // Solo puede existir una sesión de cajero: la nueva reemplaza a la anterior
+      .map((s) =>
+        usuario.rol === "cajero" && s.rol === "cajero" ? { ...s, activa: false } : s
+      );
 
     const nueva: SesionUsuario = {
       _id: generateId(),
@@ -218,7 +230,22 @@ export const usuariosService = {
     return nueva;
   },
 
-  validarYTocarSesion(sessionId?: string): boolean {
+  /** La única sesión de cajero válida: la más reciente que siga abierta. */
+  obtenerSesionCajero(): SesionUsuario | null {
+    const limiteToken = Date.now() - DURACION_TOKEN_MS;
+    return (readDb().sesiones || []).reduce<SesionUsuario | null>((vigente, s) => {
+      if (!s.activa || s.rol !== "cajero") return vigente;
+      const creada = new Date(s.creadaAt).getTime();
+      if (!(creada > limiteToken)) return vigente;
+      return !vigente || creada > new Date(vigente.creadaAt).getTime() ? s : vigente;
+    }, null);
+  },
+
+  validarYTocarSesion(sessionId?: string, rol?: RolUsuario): boolean {
+    if (rol === "cajero") {
+      const vigente = this.obtenerSesionCajero();
+      if (vigente && vigente._id !== sessionId) return false;
+    }
     if (!sessionId) return true; // Tokens heredados sin jti siguen funcionando hasta expirar
     const db = readDb();
     const idx = (db.sesiones || []).findIndex((s) => s._id === sessionId);
