@@ -17,6 +17,7 @@ import {
   obtenerPuertoSerialAutorizado,
   seleccionarImpresoraSerial,
 } from "@/lib/escposSerial";
+import RawBtPanel from "@/components/RawBtPanel";
 
 interface ResumenRespaldo {
   productos: number;
@@ -1143,6 +1144,14 @@ export default function PaginaConfiguracion() {
                   Desplaza el ticket a la derecha si se corta al inicio.
                 </p>
               </div>
+            </section>
+
+            {/* Tablet Android con RawBT (preferencia de este equipo) */}
+            <section className="py-6 border-b border-zinc-800/70 space-y-3">
+              <span className="text-sm font-medium text-zinc-100 block">
+                Tablet Android con RawBT
+              </span>
+              <RawBtPanel />
             </section>
 
             {/* Modo de impresión en Caja (sin diálogo tras la 1ª vez) */}

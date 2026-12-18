@@ -7,6 +7,7 @@ import {
   imprimirEscPosSerial,
   soportaWebSerial,
 } from "./escposSerial";
+import { enviarARawBt, equipoUsaRawBt, EVENTO_DIALOGO_IMPRESION } from "./rawbt";
 
 export const CONFIG_COMANDA_DEFECTO: ConfiguracionComanda = {
   activada: false,
@@ -543,6 +544,7 @@ function imprimirConDialogo(
       try {
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
+        window.dispatchEvent(new CustomEvent(EVENTO_DIALOGO_IMPRESION));
         resolve({ ok: true });
       } catch (e) {
         console.error("Error al imprimir comanda:", e);
@@ -568,7 +570,13 @@ async function despachar(
     if (res.ok || res.incierto || opciones.sinDialogoTrasFallo) return res;
   }
 
-  // 2. ESC/POS directo por puerto serial
+  // 2. Tablet Android con RawBT
+  if (equipoUsaRawBt()) {
+    const res = await enviarARawBt(construirBytes());
+    if (res.ok || res.incierto || opciones.sinDialogoTrasFallo) return res;
+  }
+
+  // 3. ESC/POS directo por puerto serial
   if (config.modoImpresion === "escpos_serial" && soportaWebSerial()) {
     const res = await imprimirEscPosSerial(construirBytes(), config.baudRateSerial || 9600);
     if (res.ok) return { ok: true };
@@ -579,7 +587,7 @@ async function despachar(
     }
   }
 
-  // 3. Diálogo del navegador
+  // 4. Diálogo del navegador
   return imprimirConDialogo(html, config);
 }
 

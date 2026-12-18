@@ -20,6 +20,7 @@ import {
   imprimirComanda,
   generarVentaPrueba,
 } from "@/lib/impresionComanda";
+import RawBtPanel from "@/components/RawBtPanel";
 
 interface Props {
   abierto: boolean;
@@ -214,6 +215,14 @@ export default function ModalConfiguracionComanda({ abierto, onCerrar, onGuardad
                     </p>
                   </div>
                 )}
+              </div>
+
+              {/* TABLET ANDROID CON RAWBT */}
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block">
+                  Tablet Android con RawBT
+                </span>
+                <RawBtPanel />
               </div>
 
               {/* ANCHO DEL PAPEL */}
