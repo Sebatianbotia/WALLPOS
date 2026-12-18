@@ -197,13 +197,13 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
       )}
 
       <aside
-      className={`fixed bottom-0 left-0 right-0 h-[72px] md:right-auto md:top-0 md:bottom-0 md:h-screen bg-[#09090b]/95 md:bg-[#0a0a0c] backdrop-blur-lg md:backdrop-blur-none border-t md:border-t-0 md:border-r border-zinc-800/80 flex flex-row md:flex-col z-50 transition-all duration-200 ${
+      className={`fixed bottom-0 left-0 right-0 h-[72px] md:right-auto md:top-0 md:bottom-auto md:h-dvh bg-[#09090b]/95 md:bg-[#0a0a0c] backdrop-blur-lg md:backdrop-blur-none border-t md:border-t-0 md:border-r border-zinc-800/80 flex flex-row md:flex-col z-50 transition-all duration-200 ${
         collapsed ? "md:w-16" : "md:w-64"
       }`}
     >
       {/* Header / Brand (Solo Desktop) */}
       <div
-        className={`hidden md:flex py-6 items-center border-b border-zinc-800/80 ${
+        className={`hidden md:flex shrink-0 py-6 md:[@media(max-height:700px)]:py-3 items-center border-b border-zinc-800/80 ${
           collapsed ? "px-0 justify-center" : "px-6 justify-between"
         }`}
       >
@@ -255,7 +255,7 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
         </div>
       )}
 
-      <nav className={`${usarHamburguesaMovil ? "hidden md:flex" : "flex"} flex-1 min-w-0 px-0 py-0 md:py-4 flex-row md:flex-col justify-around md:justify-start gap-0 w-full overflow-x-auto md:overflow-x-visible`}>
+      <nav className={`${usarHamburguesaMovil ? "hidden md:flex" : "flex"} flex-1 min-w-0 md:min-h-0 px-0 py-0 md:py-4 md:[@media(max-height:700px)]:py-2 flex-row md:flex-col justify-around md:justify-start gap-0 w-full overflow-x-auto md:overflow-x-hidden md:overflow-y-auto [scrollbar-width:thin]`}>
         {visibleItems.map((item) => {
           const active = isActive(item.href, item.exact);
           const Icon = item.icon;
@@ -265,8 +265,8 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
               href={item.href}
               title={collapsed ? item.label : undefined}
               className={`
-                group relative flex flex-col md:flex-row items-center justify-center gap-1 p-1.5 flex-1 min-w-0 md:flex-none md:w-full md:py-3.5 rounded-none text-[10px] md:text-sm font-medium
-                transition-colors duration-200 focus:outline-none md:shrink
+                group relative flex flex-col md:flex-row items-center justify-center gap-1 p-1.5 flex-1 min-w-0 md:flex-none md:w-full md:py-3.5 md:[@media(max-height:700px)]:py-2.5 rounded-none text-[10px] md:text-sm font-medium
+                transition-colors duration-200 focus:outline-none
                 ${collapsed ? "md:px-0 md:justify-center" : "md:px-6 md:justify-start md:gap-3.5"}
                 ${active
                   ? "md:bg-indigo-600 md:focus-visible:bg-indigo-500 text-indigo-400 md:text-white"
@@ -296,9 +296,9 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
 
       {/* Footer (Desktop) y Botón Logout (Móvil) */}
       <div
-        className={`md:py-4 md:border-t border-zinc-800/80 flex items-center px-3 py-2 ${
+        className={`shrink-0 md:py-4 md:[@media(max-height:700px)]:py-2 md:border-t border-zinc-800/80 flex items-center px-3 py-2 ${
           collapsed
-            ? "md:px-0 md:flex-col md:justify-center md:gap-3"
+            ? "md:px-0 md:flex-col md:justify-center md:gap-3 md:[@media(max-height:700px)]:gap-1"
             : "md:px-5 md:justify-between gap-2"
         }`}
       >
