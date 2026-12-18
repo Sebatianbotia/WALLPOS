@@ -2,6 +2,7 @@ import { Venta, ConfiguracionComanda, OrdenMesa, ItemOrden, RegistroObsequio } f
 import { formatearFechaHora, formatearMoneda } from "./formatters";
 import {
   construirTicketEscPos,
+  esDocumentoCliente,
   construirObsequioEscPos,
   imprimirEscPosSerial,
   soportaWebSerial,
@@ -83,9 +84,7 @@ export async function guardarConfiguracionComanda(
  * Genera el documento HTML optimizado para impresora térmica de tickets (80mm o 58mm)
  */
 export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): string {
-  const esFactura =
-    config.tituloComanda === "FACTURA DE VENTA" ||
-    config.tituloComanda === "CUENTA DE MESA";
+  const esFactura = esDocumentoCliente(config);
   const nombreNegocio = (config.nombreNegocio || "WallPos").trim() || "WallPos";
   const is58 = config.anchoPapel === "58mm";
   const anchoUtilMm =
@@ -139,6 +138,11 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
              </div>`
           : "";
 
+      const notaHtml =
+        !esFactura && item.notas?.trim()
+          ? `<div class="item-nota">&gt;&gt; ${escapeHtml(item.notas.trim())}</div>`
+          : "";
+
       const precioHtml = config.incluirPrecios
         ? `<span class="item-precio">${formatearMoneda(item.subtotal)}</span>`
         : "";
@@ -151,6 +155,7 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
             ${precioHtml}
           </div>
           ${acompList}
+          ${notaHtml}
         </div>
       `;
     })
@@ -345,6 +350,12 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
       margin-top: 2px;
       color: #111;
     }
+    .item-nota {
+      font-weight: 900;
+      padding-left: 20px;
+      margin-top: 2px;
+      word-break: break-word;
+    }
     .subtotal-fila {
       display: flex;
       justify-content: space-between;
@@ -433,46 +444,79 @@ function escapeHtml(str: string): string {
     .replace(/'/g, "&#039;");
 }
 
-/**
- * Dispara la impresión de la comanda hacia la impresora configurada
- */
-export async function imprimirComanda(
-  venta: Venta,
+export interface ResultadoImpresion {
+  ok: boolean;
+  /** No se sabe si el papel salió: reimprimir solo podría duplicar la comanda. */
+  incierto?: boolean;
+  error?: string;
+}
+
+interface OpcionesImpresion {
+  /** Si falla la impresora directa, devuelve el error en vez de abrir el diálogo del navegador. */
+  sinDialogoTrasFallo?: boolean;
+}
+
+const LIMITE_IMPRESION_MS = 45_000;
+
+/** Repite el contenido en el mismo trabajo, para que todas las copias salgan o fallen juntas. */
+export function aplicarCopiasHtml(html: string, copias: number): string {
+  if (copias <= 1) return html;
+  return html.replace(/<body>([\s\S]*)<\/body>/, (_todo, cuerpo: string) => {
+    const hojas = Array.from(
+      { length: copias },
+      (_, i) =>
+        `<div style="break-after: ${i < copias - 1 ? "page" : "auto"};">${cuerpo}</div>`
+    );
+    return `<body>${hojas.join("")}</body>`;
+  });
+}
+
+function repetirBytes(bytes: Uint8Array, copias: number): Uint8Array {
+  const out = new Uint8Array(bytes.length * copias);
+  for (let i = 0; i < copias; i++) out.set(bytes, i * bytes.length);
+  return out;
+}
+
+async function imprimirEnElectron(
+  html: string,
   config: ConfiguracionComanda
-): Promise<boolean> {
-  const html = generarHtmlComanda(venta, config);
-
-  // 1. Si estamos en la app de escritorio (Electron) y tiene silent print disponible
-  if (typeof window !== "undefined" && (window as any).electronAPI?.printSilent) {
-    try {
-      const ok = await (window as any).electronAPI.printSilent({
-        html,
-        deviceName: config.nombreImpresora || "",
-        width: config.anchoPapel,
-      });
-      if (ok) return true;
-    } catch (err) {
-      console.warn("Impresión silenciosa en Electron no completada, usando ventana de impresión:", err);
-    }
+): Promise<ResultadoImpresion> {
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      (window as any).electronAPI
+        .printSilent({
+          html,
+          deviceName: config.nombreImpresora || "",
+          width: config.anchoPapel,
+        })
+        .then((ok: boolean) =>
+          ok ? { ok: true } : { ok: false, error: "La impresora rechazó la impresión." }
+        ),
+      new Promise<ResultadoImpresion>((resolve) => {
+        temporizador = setTimeout(
+          () =>
+            resolve({
+              ok: false,
+              incierto: true,
+              error: "La impresora no respondió. Revisa si salió el papel.",
+            }),
+          LIMITE_IMPRESION_MS
+        );
+      }),
+    ]);
+  } catch (err) {
+    console.warn("Impresión silenciosa en Electron no completada:", err);
+    return { ok: false, error: "No se pudo contactar la impresora." };
+  } finally {
+    clearTimeout(temporizador);
   }
+}
 
-  // 1.5. Si está configurado modo directo ESC/POS (Web Serial), imprimir directo sin diálogo
-  if (
-    typeof window !== "undefined" &&
-    config.modoImpresion === "escpos_serial" &&
-    soportaWebSerial()
-  ) {
-    const bytes = construirTicketEscPos(venta, config);
-    const serialRes = await imprimirEscPosSerial(bytes, config.baudRateSerial || 9600);
-    if (serialRes.ok) return true;
-    if (serialRes.needsPairing) {
-      window.dispatchEvent(new CustomEvent("wallpos:serial-printer-needed"));
-    }
-  }
-
-  // 2. Método estándar para navegadores web e iframe invisible
-  if (typeof window === "undefined") return false;
-
+function imprimirConDialogo(
+  html: string,
+  config: ConfiguracionComanda
+): Promise<ResultadoImpresion> {
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
   iframe.style.top = "0";
@@ -486,8 +530,8 @@ export async function imprimirComanda(
 
   const doc = iframe.contentWindow?.document || iframe.contentDocument;
   if (!doc) {
-    document.body.removeChild(iframe);
-    return false;
+    iframe.remove();
+    return Promise.resolve({ ok: false, error: "El navegador no pudo preparar la impresión." });
   }
 
   doc.open();
@@ -499,19 +543,128 @@ export async function imprimirComanda(
       try {
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
-        resolve(true);
+        resolve({ ok: true });
       } catch (e) {
         console.error("Error al imprimir comanda:", e);
-        resolve(false);
+        resolve({ ok: false, error: "El navegador no pudo abrir la impresión." });
       } finally {
-        setTimeout(() => {
-          if (document.body.contains(iframe)) {
-            document.body.removeChild(iframe);
-          }
-        }, 3000);
+        setTimeout(() => iframe.remove(), 3000);
       }
     }, 300);
   });
+}
+
+async function despachar(
+  html: string,
+  construirBytes: () => Uint8Array,
+  config: ConfiguracionComanda,
+  opciones: OpcionesImpresion
+): Promise<ResultadoImpresion> {
+  if (typeof window === "undefined") return { ok: false };
+
+  // 1. App de escritorio (Electron): impresión silenciosa
+  if ((window as any).electronAPI?.printSilent) {
+    const res = await imprimirEnElectron(html, config);
+    if (res.ok || res.incierto || opciones.sinDialogoTrasFallo) return res;
+  }
+
+  // 2. ESC/POS directo por puerto serial
+  if (config.modoImpresion === "escpos_serial" && soportaWebSerial()) {
+    const res = await imprimirEscPosSerial(construirBytes(), config.baudRateSerial || 9600);
+    if (res.ok) return { ok: true };
+    if (res.needsPairing) {
+      window.dispatchEvent(new CustomEvent("wallpos:serial-printer-needed"));
+    } else if (res.incierto || opciones.sinDialogoTrasFallo) {
+      return { ok: false, incierto: res.incierto, error: res.error };
+    }
+  }
+
+  // 3. Diálogo del navegador
+  return imprimirConDialogo(html, config);
+}
+
+let turnoImpresion: Promise<unknown> = Promise.resolve();
+
+/** Imprime de a un documento por vez: dos trabajos a la vez chocan en el puerto de la impresora. */
+function imprimirEnTurno(
+  html: string,
+  construirBytes: () => Uint8Array,
+  config: ConfiguracionComanda,
+  opciones: OpcionesImpresion = {}
+): Promise<ResultadoImpresion> {
+  const copias = esDocumentoCliente(config)
+    ? 1
+    : Math.max(1, Math.min(5, Math.floor(Number(config.copias) || 1)));
+  const turno = turnoImpresion.then(() =>
+    despachar(
+      aplicarCopiasHtml(html, copias),
+      () => repetirBytes(construirBytes(), copias),
+      config,
+      opciones
+    )
+  );
+  turnoImpresion = turno.catch(() => undefined);
+  return turno;
+}
+
+/**
+ * Dispara la impresión de la comanda hacia la impresora configurada
+ */
+export async function imprimirComanda(
+  venta: Venta,
+  config: ConfiguracionComanda
+): Promise<boolean> {
+  const res = await imprimirEnTurno(
+    generarHtmlComanda(venta, config),
+    () => construirTicketEscPos(venta, config),
+    config
+  );
+  return res.ok;
+}
+
+/**
+ * Imprime un trabajo de la cola con la configuración vigente de este equipo. Del equipo que lo
+ * envió solo se respeta el contenido elegido (título y si lleva precios).
+ */
+export async function imprimirTrabajoDeCola(trabajo: {
+  tipo: string;
+  payload: any;
+}): Promise<ResultadoImpresion> {
+  const actual = await obtenerConfiguracionComanda();
+  const { orden, items, ronda, venta, registro, config: enviada } = trabajo.payload || {};
+  const opciones: OpcionesImpresion = { sinDialogoTrasFallo: true };
+
+  if (trabajo.tipo === "comanda_obsequio" && registro) {
+    return imprimirEnTurno(
+      generarHtmlComandaObsequio(registro, actual),
+      () => construirObsequioEscPos(registro, actual),
+      actual,
+      opciones
+    );
+  }
+
+  let documento: Venta;
+  let config: ConfiguracionComanda;
+  if (trabajo.tipo === "comanda_orden" && orden && Array.isArray(items) && items.length > 0) {
+    documento = comandaDesdeOrden(orden, items, ronda);
+    config = configParaComandaOrden(actual);
+  } else if (trabajo.tipo === "comanda_venta" && venta) {
+    documento = venta;
+    config = {
+      ...actual,
+      tituloComanda: enviada?.tituloComanda || actual.tituloComanda,
+      incluirPrecios: enviada?.incluirPrecios ?? actual.incluirPrecios,
+    };
+  } else {
+    return { ok: false, incierto: true, error: "La comanda llegó incompleta." };
+  }
+
+  return imprimirEnTurno(
+    generarHtmlComanda(documento, config),
+    () => construirTicketEscPos(documento, config),
+    config,
+    opciones
+  );
 }
 
 /**
@@ -560,14 +713,32 @@ export async function imprimirComandaOrden(
   ronda?: number
 ): Promise<boolean> {
   if (!itemsAImprimir || itemsAImprimir.length === 0) return false;
+  return imprimirComanda(
+    comandaDesdeOrden(orden, itemsAImprimir, ronda),
+    configParaComandaOrden(config)
+  );
+}
 
+function configParaComandaOrden(config: ConfiguracionComanda): ConfiguracionComanda {
+  return {
+    ...config,
+    tituloComanda: config.tituloComanda || "COMANDA DE COCINA",
+    incluirPrecios: false,
+  };
+}
+
+function comandaDesdeOrden(
+  orden: OrdenMesa,
+  itemsAImprimir: ItemOrden[],
+  ronda?: number
+): Venta {
   const tituloMesa = orden.mesaNombre
     ? `${orden.mesaNombre}${orden.zonaNombre ? ` (${orden.zonaNombre})` : ""}`
     : orden.tipoServicio === "domicilio"
       ? "DOMICILIO"
       : "PARA LLEVAR";
 
-  const ventaVirtual: Venta = {
+  return {
     _id: orden._id,
     codigo: ronda ? `${orden.codigo} · R${ronda}` : orden.codigo,
     fechaHora: new Date().toISOString(),
@@ -575,21 +746,16 @@ export async function imprimirComandaOrden(
     metodoPago: "efectivo",
     items: itemsAImprimir.map((i) => ({
       idProducto: i.idProducto,
-      nombre: i.notas ? `${i.nombre} (${i.notas})` : i.nombre,
+      nombre: i.nombre,
       precioUnitario: i.precioUnitario,
       cantidad: i.cantidad,
       subtotal: i.subtotal,
       acompanantes: i.acompanantes,
+      notas: i.notas,
     })),
     total: itemsAImprimir.reduce((s, i) => s + i.subtotal, 0),
     notas: orden.notas,
   };
-
-  return imprimirComanda(ventaVirtual, {
-    ...config,
-    tituloComanda: config.tituloComanda || "COMANDA DE COCINA",
-    incluirPrecios: false,
-  });
 }
 
 /**
@@ -844,72 +1010,12 @@ export async function imprimirComandaObsequio(
   registro: RegistroObsequio,
   config: ConfiguracionComanda
 ): Promise<boolean> {
-  const html = generarHtmlComandaObsequio(registro, config);
-
-  if (typeof window !== "undefined" && (window as any).electronAPI?.printSilent) {
-    try {
-      const ok = await (window as any).electronAPI.printSilent({
-        html,
-        deviceName: config.nombreImpresora || "",
-        width: config.anchoPapel,
-      });
-      if (ok) return true;
-    } catch { }
-  }
-
-  if (
-    typeof window !== "undefined" &&
-    config.modoImpresion === "escpos_serial" &&
-    soportaWebSerial()
-  ) {
-    const bytes = construirObsequioEscPos(registro, config);
-    const serialRes = await imprimirEscPosSerial(bytes, config.baudRateSerial || 9600);
-    if (serialRes.ok) return true;
-    if (serialRes.needsPairing) {
-      window.dispatchEvent(new CustomEvent("wallpos:serial-printer-needed"));
-    }
-  }
-
-  if (typeof window === "undefined") return false;
-
-  return new Promise<boolean>((resolve) => {
-    try {
-      const iframe = document.createElement("iframe");
-      iframe.style.position = "fixed";
-      iframe.style.top = "0";
-      iframe.style.left = "0";
-      iframe.style.width = "1px";
-      iframe.style.height = "1px";
-      iframe.style.opacity = "0";
-      iframe.style.pointerEvents = "none";
-      iframe.style.border = "0";
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentWindow?.document || iframe.contentDocument;
-      if (!doc || !iframe.contentWindow) {
-        iframe.remove();
-        resolve(false);
-        return;
-      }
-
-      doc.open();
-      doc.write(html);
-      doc.close();
-
-      setTimeout(() => {
-        try {
-          iframe.contentWindow?.focus();
-          iframe.contentWindow?.print();
-        } catch { }
-        setTimeout(() => {
-          iframe.remove();
-          resolve(true);
-        }, 1200);
-      }, 250);
-    } catch {
-      resolve(false);
-    }
-  });
+  const res = await imprimirEnTurno(
+    generarHtmlComandaObsequio(registro, config),
+    () => construirObsequioEscPos(registro, config),
+    config
+  );
+  return res.ok;
 }
 
 /**

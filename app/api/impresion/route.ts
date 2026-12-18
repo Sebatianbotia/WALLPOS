@@ -1,83 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
-import os from "os";
-import path from "path";
-import crypto from "crypto";
+import { requireAuth } from "@/lib/auth-server";
+import { getActiveCajaSession } from "@/lib/cajaSesion";
+import { readDb } from "@/lib/localdb";
 import { printEmitter } from "@/lib/printEmitter";
+import { esTipoTrabajo, printQueue, resumirTrabajo } from "@/lib/printQueue";
 
-export interface TrabajoImpresion {
-  id: string;
-  tipo: "comanda_orden" | "comanda_venta" | "comanda_obsequio";
-  payload: Record<string, unknown>;
-  estado: "pendiente" | "impreso" | "error";
-  creadoPor?: string;
-  creadoEn: string;
-  impresoEn?: string;
-}
-
-function getQueuePath(): string {
-  const customDir = process.env.WALLPOS_DB_DIR?.trim();
-  const appDataPath = process.env.APPDATA || process.env.LOCALAPPDATA || os.tmpdir();
-  const dbDir = customDir || path.join(appDataPath, "gestion-mesas-db");
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
-  }
-  return path.join(dbDir, "print-queue.json");
-}
-
-function readQueue(): TrabajoImpresion[] {
-  const filePath = getQueuePath();
-  if (!fs.existsSync(filePath)) return [];
-  try {
-    const raw = fs.readFileSync(filePath, "utf-8");
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeQueue(items: TrabajoImpresion[]): void {
-  const filePath = getQueuePath();
-  // Keep only the last 50 jobs so the file stays small
-  const trimmed = items.slice(-50);
-  fs.writeFileSync(filePath, JSON.stringify(trimmed, null, 2), "utf-8");
-}
-
+/** GET /api/impresion → Resumen de los trabajos (sin su contenido). */
 export async function GET(req: NextRequest) {
-  const estado = req.nextUrl.searchParams.get("estado");
-  const queue = readQueue();
-  const filtered = estado ? queue.filter((j) => j.estado === estado) : queue;
-  return NextResponse.json({ trabajos: filtered });
+  const auth = await requireAuth();
+  if (auth.errorResponse) return auth.errorResponse;
+
+  return NextResponse.json({
+    trabajos: printQueue.listar(req.nextUrl.searchParams.get("estado")),
+  });
 }
 
+/** POST /api/impresion → Agrega una comanda a la cola. */
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await req.json();
     const { tipo, payload, creadoPor } = body || {};
 
-    if (!tipo || !payload) {
+    if (!esTipoTrabajo(tipo) || !payload || typeof payload !== "object") {
       return NextResponse.json(
         { error: "tipo y payload son requeridos" },
         { status: 400 }
       );
     }
 
-    const queue = readQueue();
-    const nuevo: TrabajoImpresion = {
-      id: crypto.randomUUID(),
+    const nuevo = printQueue.encolar({
       tipo,
       payload,
-      estado: "pendiente",
-      creadoPor: creadoPor || "Mesero",
-      creadoEn: new Date().toISOString(),
-    };
+      creadoPor: typeof creadoPor === "string" ? creadoPor : auth.user.nombre,
+    });
+    printEmitter.emit("nuevo_trabajo", nuevo.id);
 
-    queue.push(nuevo);
-    writeQueue(queue);
-    printEmitter.emit("nuevo_trabajo", nuevo);
-
-    return NextResponse.json({ trabajo: nuevo }, { status: 201 });
+    return NextResponse.json({ trabajo: resumirTrabajo(nuevo) }, { status: 201 });
   } catch (error) {
     console.error("Error al encolar impresion:", error);
     return NextResponse.json(
@@ -87,32 +48,72 @@ export async function POST(req: NextRequest) {
   }
 }
 
+/**
+ * PATCH /api/impresion → Acciones del equipo que imprime:
+ * - reclamar: recibe el siguiente trabajo, exclusivo para ese equipo.
+ * - resultado: informa si el trabajo se imprimió o falló.
+ * - reintentar / descartar: resuelve un trabajo fallido.
+ */
 export async function PATCH(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
-    const body = await req.json();
-    const { id, estado } = body || {};
+    const body = await req.json().catch(() => null);
+    const accion = body?.accion;
+    const id = String(body?.id || "");
+    const clientId = String(body?.clientId || "").trim();
 
-    if (!id || !estado) {
-      return NextResponse.json(
-        { error: "id y estado son requeridos" },
-        { status: 400 }
-      );
+    if (accion === "reclamar" || accion === "resultado") {
+      if (!clientId) {
+        return NextResponse.json({ error: "clientId requerido" }, { status: 400 });
+      }
     }
 
-    const queue = readQueue();
-    const idx = queue.findIndex((j) => j.id === id);
-    if (idx === -1) {
-      return NextResponse.json({ error: "Trabajo no encontrado" }, { status: 404 });
+    // Se acepta aunque el equipo haya dejado de ser el activo: ya tenía el trabajo en curso
+    if (accion === "resultado") {
+      const trabajo = printQueue.registrarResultado(id, clientId, {
+        ok: body?.ok === true,
+        incierto: body?.incierto === true,
+        error: typeof body?.error === "string" ? body.error : undefined,
+      });
+      if (!trabajo) {
+        return NextResponse.json(
+          { error: "El trabajo ya no pertenece a este equipo" },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ trabajo: resumirTrabajo(trabajo) });
     }
 
-    queue[idx] = {
-      ...queue[idx],
-      estado,
-      impresoEn: estado === "impreso" ? new Date().toISOString() : queue[idx].impresoEn,
-    };
-    writeQueue(queue);
+    const rolImpresion = readDb().configuracionComanda?.rolImpresionComanda || "cajero";
+    const tieneRol = auth.user.rol === rolImpresion;
 
-    return NextResponse.json({ trabajo: queue[idx] });
+    if (accion === "reclamar") {
+      const cajaActiva = rolImpresion === "cajero" ? getActiveCajaSession() : null;
+      const esOtroEquipo = Boolean(cajaActiva && cajaActiva.clientId !== clientId);
+      if (!tieneRol || esOtroEquipo) {
+        return NextResponse.json({ habilitado: false, trabajo: null, fallidos: [] });
+      }
+      return NextResponse.json({ habilitado: true, ...printQueue.reclamar(clientId) });
+    }
+
+    if (accion === "reintentar" || accion === "descartar") {
+      if (!tieneRol && auth.user.rol !== "admin") {
+        return NextResponse.json(
+          { error: "No tienes permisos suficientes para realizar esta acción." },
+          { status: 403 }
+        );
+      }
+      const trabajo = printQueue.resolverFallido(id, accion);
+      if (!trabajo) {
+        return NextResponse.json({ error: "Trabajo no encontrado" }, { status: 404 });
+      }
+      if (accion === "reintentar") printEmitter.emit("nuevo_trabajo", trabajo.id);
+      return NextResponse.json({ trabajo: resumirTrabajo(trabajo) });
+    }
+
+    return NextResponse.json({ error: "Acción no válida" }, { status: 400 });
   } catch (error) {
     console.error("Error al actualizar impresion:", error);
     return NextResponse.json(

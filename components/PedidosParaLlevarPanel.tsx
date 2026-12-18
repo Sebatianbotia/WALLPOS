@@ -125,7 +125,7 @@ export default function PedidosParaLlevarPanel({
     [pedidos]
   );
 
-  function aVentaVirtual(p: PedidoLlevarResumen, incluirNotasItem: boolean): Venta {
+  function aVentaVirtual(p: PedidoLlevarResumen): Venta {
     return {
       _id: p.ventaId || p._id,
       codigo: p.codigo,
@@ -140,8 +140,7 @@ export default function PedidosParaLlevarPanel({
       tipoServicio: p.tipoServicio,
       items: (p.items || []).map((it) => ({
         idProducto: it.idProducto,
-        nombre:
-          incluirNotasItem && it.notas ? `${it.nombre} (${it.notas})` : it.nombre,
+        nombre: it.nombre,
         precioUnitario: it.precioUnitario,
         cantidad: it.cantidad,
         subtotal: it.subtotal,
@@ -153,7 +152,7 @@ export default function PedidosParaLlevarPanel({
 
   async function manejarImprimirFactura(p: PedidoLlevarResumen) {
     const cfg = await obtenerConfiguracionComanda();
-    const venta = aVentaVirtual(p, false);
+    const venta = aVentaVirtual(p);
     await imprimirComanda(venta, {
       ...cfg,
       tituloComanda: "FACTURA DE VENTA",
@@ -163,7 +162,7 @@ export default function PedidosParaLlevarPanel({
 
   async function manejarReimprimirComandaCocina(p: PedidoLlevarResumen) {
     const cfg = await obtenerConfiguracionComanda();
-    const venta = aVentaVirtual(p, true);
+    const venta = aVentaVirtual(p);
     const cfgCocina = {
       ...cfg,
       tituloComanda:
@@ -176,12 +175,16 @@ export default function PedidosParaLlevarPanel({
     };
     const rolImpresion = cfg.rolImpresionComanda || "cajero";
     if (user?.rol && user.rol !== rolImpresion) {
-      await encolarImpresionComandaVenta(
+      const ok = await encolarImpresionComandaVenta(
         venta,
         cfgCocina,
         user.nombre || "Admin"
       );
-      alert("Comanda enviada a la cola de impresión de Caja.");
+      alert(
+        ok
+          ? "Comanda enviada a la cola de impresión de Caja."
+          : "No se pudo enviar la comanda a imprimir. Intenta de nuevo."
+      );
     } else {
       await imprimirComanda(venta, cfgCocina);
     }

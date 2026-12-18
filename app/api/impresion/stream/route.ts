@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
 import { printEmitter } from "@/lib/printEmitter";
-import type { TrabajoImpresion } from "../route";
 
 export const dynamic = "force-dynamic";
 
@@ -9,18 +8,15 @@ export async function GET(req: NextRequest) {
 
   const stream = new ReadableStream({
     start(controller) {
-      const enviar = (trabajo: TrabajoImpresion) => {
+      // Solo avisa que hay trabajo: el contenido lo entrega la cola al equipo que lo reclame
+      const onNuevoTrabajo = (id: string) => {
         try {
           controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify(trabajo)}\n\n`)
+            encoder.encode(`data: ${JSON.stringify({ id })}\n\n`)
           );
         } catch {
           // Stream closed
         }
-      };
-
-      const onNuevoTrabajo = (trabajo: TrabajoImpresion) => {
-        enviar(trabajo);
       };
 
       printEmitter.on("nuevo_trabajo", onNuevoTrabajo);

@@ -187,7 +187,10 @@ export default function PaginaObsequios() {
     const cfg = await obtenerConfiguracionComanda();
     const rolImpresion = cfg.rolImpresionComanda || "cajero";
     if (user?.rol && user.rol !== rolImpresion) {
-      await encolarImpresionComandaObsequio(reg, cfg, user?.nombre || "Admin");
+      const encolada = await encolarImpresionComandaObsequio(reg, cfg, user?.nombre || "Admin");
+      if (!encolada) {
+        alert("No se pudo enviar la comanda a imprimir. Reimprímela desde los registros.");
+      }
     } else {
       await imprimirComandaObsequio(reg, cfg);
     }

@@ -325,11 +325,16 @@ export default function PuntoDeVenta() {
           };
           const rolImpresion = configComanda.rolImpresionComanda || "cajero";
           if (user?.rol !== rolImpresion) {
-            await encolarImpresionComandaVenta(
+            const encolada = await encolarImpresionComandaVenta(
               ventaComanda,
               { ...configComanda, incluirPrecios: false },
               user?.nombre || "Mesero"
             );
+            if (!encolada) {
+              alert(
+                "El pedido se guardó, pero la comanda no se pudo enviar a imprimir. Avisa a Caja para que la reimprima."
+              );
+            }
           } else {
             await imprimirComanda(ventaComanda, { ...configComanda, incluirPrecios: false });
           }
@@ -380,11 +385,16 @@ export default function PuntoDeVenta() {
       if (configComanda.activada) {
         const rolImpresion = configComanda.rolImpresionComanda || "cajero";
         if (user?.rol && user.rol !== rolImpresion) {
-          await encolarImpresionComandaVenta(
+          const encolada = await encolarImpresionComandaVenta(
             ventaGuardada,
             configComanda,
             user.nombre || "Usuario"
           );
+          if (!encolada) {
+            alert(
+              "La venta se guardó, pero la comanda no se pudo enviar a imprimir. Reimprímela desde la lista de pedidos."
+            );
+          }
         } else {
           await imprimirComanda(ventaGuardada, configComanda);
         }

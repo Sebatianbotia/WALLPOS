@@ -135,6 +135,13 @@ class EscPosBuilder {
   }
 }
 
+/** Factura o cuenta para el cliente, a diferencia de una comanda de cocina. */
+export function esDocumentoCliente(config: ConfiguracionComanda): boolean {
+  return (
+    config.tituloComanda === "FACTURA DE VENTA" || config.tituloComanda === "CUENTA DE MESA"
+  );
+}
+
 export function construirTicketEscPos(
   venta: Venta,
   config: ConfiguracionComanda
@@ -185,6 +192,11 @@ export function construirTicketEscPos(
         for (const l of envolverLinea(`  * ${a.grupo}: ${a.opcion}`, ancho)) {
           b.line(l);
         }
+      }
+    }
+    if (item.notas?.trim() && !esDocumentoCliente(config)) {
+      for (const l of envolverLinea(`>> ${item.notas.trim()}`, ancho)) {
+        b.bold(true).line(l).bold(false);
       }
     }
   }
@@ -296,39 +308,59 @@ export function construirObsequioEscPos(
   return b.bytes();
 }
 
+const LIMITE_ESCRITURA_MS = 30_000;
+
 export async function imprimirEscPosSerial(
   bytes: Uint8Array,
   baudRate = 9600
-): Promise<{ ok: boolean; needsPairing?: boolean }> {
+): Promise<{ ok: boolean; needsPairing?: boolean; incierto?: boolean; error?: string }> {
   const port = await obtenerPuertoSerialAutorizado();
   if (!port) {
     return { ok: false, needsPairing: true };
   }
 
+  const sinConexion = "No hay conexión con la impresora. Revisa que esté encendida.";
   let openedHere = false;
+  let trabada = false;
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
   try {
     if (!port.writable) {
       await port.open({ baudRate });
       openedHere = true;
     }
-    if (!port.writable) return { ok: false };
+    if (!port.writable) return { ok: false, error: sinConexion };
     const writer = port.writable.getWriter();
     try {
-      await writer.write(bytes);
+      // Sin papel o con la tapa abierta la impresora puede frenar el envío indefinidamente
+      const enviado = await Promise.race([
+        writer.write(bytes).then(() => true),
+        new Promise<false>((resolve) => {
+          temporizador = setTimeout(() => resolve(false), LIMITE_ESCRITURA_MS);
+        }),
+      ]);
+      if (!enviado) {
+        trabada = true;
+        writer.abort().catch(() => {});
+        return {
+          ok: false,
+          incierto: true,
+          error: "La impresora no terminó de recibir la comanda. Revisa el papel.",
+        };
+      }
     } finally {
       writer.releaseLock();
     }
     return { ok: true };
   } catch (err) {
     console.warn("Error al imprimir vía Web Serial ESC/POS:", err);
-    return { ok: false };
+    return { ok: false, error: sinConexion };
   } finally {
+    clearTimeout(temporizador);
     if (openedHere) {
-      try {
-        await port.close();
-      } catch {
-        // Ignorar cierre si ya estaba cerrado
-      }
+      // Ignorar cierre si ya estaba cerrado. Con la impresora trabada el cierre puede no
+      // terminar nunca, así que no se espera para no detener la cola.
+      const cierre = port.close().catch(() => {});
+      if (!trabada) await cierre;
     }
   }
 }
