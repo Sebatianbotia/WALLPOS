@@ -1,4 +1,4 @@
-import { readDb, writeDb, generateId, generateOrderCode } from "@/lib/localdb";
+import { leerDbCompartida, readDb, writeDb, generateId, generateOrderCode } from "@/lib/localdb";
 import { ElementoPlano, Mesa, OrdenMesa, TipoElementoPlano, ZonaMesa } from "@/types";
 
 const ELEMENTO_PRESETS: Record<TipoElementoPlano, { etiqueta: string; ancho: number; alto: number }> = {
@@ -17,7 +17,7 @@ export const mesasService = {
     elementosPlano: ElementoPlano[];
     ordenesActivas: OrdenMesa[];
   } {
-    const db = readDb();
+    const db = leerDbCompartida();
     const zonas = [...(db.zonas || [])].sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99));
     const mesas = [...(db.mesas || [])];
     const elementosPlano = [...(db.elementosPlano || [])];

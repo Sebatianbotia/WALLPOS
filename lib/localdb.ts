@@ -321,6 +321,45 @@ export function readDb(): DbSchema {
   return data;
 }
 
+interface CacheLectura {
+  version: string;
+  data: DbSchema;
+  hash?: string;
+}
+
+// En globalThis: Next carga este módulo una vez por ruta y cada una tendría su propia copia
+declare global {
+  var __wallposCacheLectura: CacheLectura | undefined;
+}
+
+function obtenerCacheLectura(): CacheLectura {
+  const { dbPath } = getDbPaths();
+  const s = fs.statSync(dbPath, { bigint: true, throwIfNoEntry: false });
+  // Se toma antes de leer: si el archivo cambia en medio, la próxima consulta vuelve a leerlo
+  const version = s ? `${dbPath}|${s.ino}|${s.size}|${s.mtimeNs}` : "";
+  const previa = globalThis.__wallposCacheLectura;
+  if (version && previa?.version === version) return previa;
+
+  const nueva: CacheLectura = { version, data: readDb() };
+  globalThis.__wallposCacheLectura = nueva;
+  return nueva;
+}
+
+/**
+ * Datos compartidos para consultas frecuentes: el archivo solo se procesa cuando cambió.
+ * NO modificar lo que devuelve; para guardar cambios usar readDb() y writeDb().
+ */
+export function leerDbCompartida(): Readonly<DbSchema> {
+  return obtenerCacheLectura().data;
+}
+
+/** Hash del archivo de datos, igual al de getRawDbJson() pero sin releerlo si no cambió. */
+export function getDbHash(): string {
+  const cache = obtenerCacheLectura();
+  cache.hash ??= getRawDbJson().hash;
+  return cache.hash;
+}
+
 export function getDbMetadata() {
   const { dbPath } = getDbPaths();
   const db = readDb();

@@ -1,4 +1,4 @@
-import { readDb, writeDb, generateId, generateOrderCode } from "@/lib/localdb";
+import { leerDbCompartida, readDb, writeDb, generateId, generateOrderCode } from "@/lib/localdb";
 import { ventasService } from "@/services/ventas.service";
 import {
   AcompananteSeleccionado,
@@ -37,14 +37,14 @@ function recalcularTotales(orden: OrdenMesa): OrdenMesa {
 
 export const ordenesService = {
   obtenerActivas(): OrdenMesa[] {
-    const db = readDb();
+    const db = leerDbCompartida();
     return (db.ordenes || [])
       .filter((o) => o.estado === "abierta" || o.estado === "cuenta_pedida")
       .sort((a, b) => new Date(a.creadaAt).getTime() - new Date(b.creadaAt).getTime());
   },
 
   obtenerPorId(id: string): OrdenMesa | null {
-    const db = readDb();
+    const db = leerDbCompartida();
     return (db.ordenes || []).find((o) => o._id === id) || null;
   },
 

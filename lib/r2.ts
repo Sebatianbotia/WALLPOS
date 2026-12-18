@@ -9,6 +9,7 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   readDb,
+  getDbHash,
   getRawDbJson,
   getSyncState,
   updateSyncState,
@@ -132,7 +133,7 @@ function getDailySnapshotKey(date = new Date()): string {
 export function getCloudBackupStatus(): CloudBackupStatus {
   const configured = isR2Configured();
   const syncState = getSyncState();
-  const { hash } = getRawDbJson();
+  const hash = getDbHash();
 
   return {
     configured,
@@ -199,6 +200,12 @@ export async function syncBackupToR2(options?: {
       status: getCloudBackupStatus(),
       message: "El respaldo en la nube (R2) no está configurado.",
     };
+  }
+
+  // Un equipo que nunca leyó la nube (ej. disco recién borrado) no puede subir a ciegas:
+  // reemplazaría el respaldo real por una base vacía. Primero se combina con lo remoto.
+  if (!getSyncState().lastSyncedHash) {
+    return reconcileWithR2();
   }
 
   if (syncInProgress) {
@@ -518,6 +525,7 @@ export async function reconcileWithR2(): Promise<{
           const remoteDb = JSON.parse(text) as DbSchema;
           const localDb = readDb();
           const remoteNewer =
+            !localState.lastSyncedHash ||
             !localState.lastModifiedAt ||
             (remoteSyncedAt &&
               new Date(remoteSyncedAt).getTime() >=

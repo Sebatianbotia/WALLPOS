@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { ordenesService } from "@/services/ordenes.service";
-import { readDb } from "@/lib/localdb";
+import { leerDbCompartida } from "@/lib/localdb";
 
 function esMismoDiaLocal(iso: string, ref: Date): boolean {
   const d = new Date(iso);
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     if (auth.errorResponse) return auth.errorResponse;
 
     try {
-      const db = readDb();
+      const db = leerDbCompartida();
       const ahora = new Date();
       const ventasPorOrdenId = new Map(
         (db.ventas || [])

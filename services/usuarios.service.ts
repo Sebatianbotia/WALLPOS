@@ -1,4 +1,4 @@
-import { readDb, writeDb, generateId } from "@/lib/localdb";
+import { leerDbCompartida, readDb, writeDb, generateId } from "@/lib/localdb";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { RolUsuario, SesionUsuario, Usuario, UsuarioPublico } from "@/types";
 
@@ -15,6 +15,7 @@ function toPublico(u: Usuario): UsuarioPublico {
 
 export const usuariosService = {
   asegurarAdminInicial(): void {
+    if (leerDbCompartida().usuarios?.length) return;
     const db = readDb();
     if (!Array.isArray(db.usuarios)) {
       db.usuarios = [];
@@ -61,7 +62,7 @@ export const usuariosService = {
 
   obtenerPorId(id: string): UsuarioPublico | null {
     this.asegurarAdminInicial();
-    const db = readDb();
+    const db = leerDbCompartida();
     const u = (db.usuarios || []).find((x) => x._id === id);
     return u ? toPublico(u) : null;
   },
@@ -233,7 +234,7 @@ export const usuariosService = {
   /** La única sesión de cajero válida: la más reciente que siga abierta. */
   obtenerSesionCajero(): SesionUsuario | null {
     const limiteToken = Date.now() - DURACION_TOKEN_MS;
-    return (readDb().sesiones || []).reduce<SesionUsuario | null>((vigente, s) => {
+    return (leerDbCompartida().sesiones || []).reduce<SesionUsuario | null>((vigente, s) => {
       if (!s.activa || s.rol !== "cajero") return vigente;
       const creada = new Date(s.creadaAt).getTime();
       if (!(creada > limiteToken)) return vigente;
@@ -247,17 +248,18 @@ export const usuariosService = {
       if (vigente && vigente._id !== sessionId) return false;
     }
     if (!sessionId) return true; // Tokens heredados sin jti siguen funcionando hasta expirar
-    const db = readDb();
-    const idx = (db.sesiones || []).findIndex((s) => s._id === sessionId);
-    if (idx === -1) return true; // Si aún no existe tras restauración, no bloquear
-    const sesion = db.sesiones![idx];
+    const sesion = leerDbCompartida().sesiones?.find((s) => s._id === sessionId);
+    if (!sesion) return true; // Si aún no existe tras restauración, no bloquear
     if (!sesion.activa) return false;
 
     // Actualizar ultimoAcceso como máximo una vez cada 60 segundos para evitar escrituras constantes
     const diffMs = Date.now() - new Date(sesion.ultimoAcceso).getTime();
     if (diffMs > 60_000) {
-      db.sesiones![idx] = { ...sesion, ultimoAcceso: new Date().toISOString() };
       try {
+        const db = readDb();
+        db.sesiones = (db.sesiones || []).map((s) =>
+          s._id === sessionId ? { ...s, ultimoAcceso: new Date().toISOString() } : s
+        );
         writeDb(db);
       } catch {
         // Registrar el último acceso no es crítico: no bloquear la petición

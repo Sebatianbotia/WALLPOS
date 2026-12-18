@@ -1,11 +1,11 @@
-import { readDb, writeDb, generateId } from "@/lib/localdb";
+import { leerDbCompartida, readDb, writeDb, generateId } from "@/lib/localdb";
 import { AreaPreparacion, Producto } from "@/types";
 
 const AREAS_VALIDAS: AreaPreparacion[] = ["cocina", "bar", "postres", "general"];
 
 export const productosService = {
   obtenerTodos(): Producto[] {
-    const db = readDb();
+    const db = leerDbCompartida();
     return db.productos || [];
   },
 

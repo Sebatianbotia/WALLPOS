@@ -1,9 +1,9 @@
-import { readDb, writeDb, generateId } from "@/lib/localdb";
+import { leerDbCompartida, readDb, writeDb, generateId } from "@/lib/localdb";
 import { CategoriaProducto } from "@/types";
 
 export const categoriasService = {
   obtenerTodas(): CategoriaProducto[] {
-    const db = readDb();
+    const db = leerDbCompartida();
     return [...(db.categorias || [])].sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99));
   },
 

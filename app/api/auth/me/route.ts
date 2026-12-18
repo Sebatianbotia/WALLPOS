@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth-server";
-import { readDb, CONFIG_RESTAURANTE_DEFECTO } from "@/lib/localdb";
+import { leerDbCompartida, CONFIG_RESTAURANTE_DEFECTO } from "@/lib/localdb";
 
 export async function GET() {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
-  const db = readDb();
+  const db = leerDbCompartida();
   return NextResponse.json(
     {
       user,

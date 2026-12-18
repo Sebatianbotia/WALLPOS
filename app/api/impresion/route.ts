@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { getActiveCajaSession } from "@/lib/cajaSesion";
-import { readDb } from "@/lib/localdb";
+import { leerDbCompartida } from "@/lib/localdb";
 import { printEmitter } from "@/lib/printEmitter";
 import { esTipoTrabajo, printQueue, resumirTrabajo } from "@/lib/printQueue";
 
@@ -86,7 +86,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ trabajo: resumirTrabajo(trabajo) });
     }
 
-    const rolImpresion = readDb().configuracionComanda?.rolImpresionComanda || "cajero";
+    const rolImpresion = leerDbCompartida().configuracionComanda?.rolImpresionComanda || "cajero";
     const tieneRol = auth.user.rol === rolImpresion;
 
     if (accion === "reclamar") {
