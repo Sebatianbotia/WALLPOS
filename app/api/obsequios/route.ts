@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
-import os from "os";
-import path from "path";
 import crypto from "crypto";
 import { syncObsequiosToR2 } from "@/lib/r2";
 import { getSessionUser } from "@/lib/auth-server";
-import { escribirArchivoAtomico, leerJsonSeguro } from "@/lib/jsonStore";
+import { guardarObsequios, leerObsequios, type ObsequiosDb } from "@/lib/obsequiosStore";
 import {
   ProductoObsequio,
   RegistroObsequio,
@@ -13,52 +10,10 @@ import {
   ItemObsequio,
 } from "@/types";
 
-interface ObsequiosDb {
-  productosObsequio: ProductoObsequio[];
-  registros: RegistroObsequio[];
-  ultimoConsecutivo: number;
-}
-
-const DEFAULT_DB: ObsequiosDb = {
-  productosObsequio: [],
-  registros: [],
-  ultimoConsecutivo: 0,
-};
-
-function getObsequiosPath(): string {
-  const customDir = process.env.WALLPOS_DB_DIR?.trim();
-  const appDataPath =
-    process.env.APPDATA || process.env.LOCALAPPDATA || os.tmpdir();
-  const dbDir = customDir || path.join(appDataPath, "gestion-mesas-db");
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
-  }
-  return path.join(dbDir, "obsequios.json");
-}
-
-function readDb(): ObsequiosDb {
-  const filePath = getObsequiosPath();
-  if (!fs.existsSync(filePath)) return structuredClone(DEFAULT_DB);
-  return leerJsonSeguro(filePath, (raw) => {
-    const parsed = raw as Partial<ObsequiosDb>;
-    return {
-      productosObsequio: Array.isArray(parsed.productosObsequio)
-        ? parsed.productosObsequio
-        : [],
-      registros: Array.isArray(parsed.registros) ? parsed.registros : [],
-      ultimoConsecutivo:
-        typeof parsed.ultimoConsecutivo === "number"
-          ? parsed.ultimoConsecutivo
-          : 0,
-    };
-  });
-}
-
-function writeDb(db: ObsequiosDb): void {
-  const filePath = getObsequiosPath();
-  const json = JSON.stringify(db, null, 2);
-  escribirArchivoAtomico(filePath, json, { conservarPrevio: true });
-  syncObsequiosToR2(json).catch(() => {});
+function guardarYRespaldar(db: ObsequiosDb): void {
+  guardarObsequios(db);
+  // Si falla queda pendiente y se reintenta en la próxima sincronización
+  syncObsequiosToR2().catch(() => {});
 }
 
 function obtenerRangoFechas(
@@ -157,7 +112,7 @@ export async function GET(req: NextRequest) {
   const fechaFin = params.get("fechaFin");
   const busqueda = (params.get("busqueda") || "").trim().toLowerCase();
 
-  const db = readDb();
+  const db = leerObsequios();
   const { inicio, fin } = obtenerRangoFechas(periodo, fechaInicio, fechaFin);
 
   const filtrados = db.registros
@@ -232,7 +187,7 @@ export async function POST(req: NextRequest) {
   }
   try {
     const body = await req.json();
-    const db = readDb();
+    const db = leerObsequios();
 
     if (body?.accion === "crear_producto") {
       const nombre = String(body?.nombre || "").trim();
@@ -252,7 +207,7 @@ export async function POST(req: NextRequest) {
         createdAt: new Date().toISOString(),
       };
       db.productosObsequio.push(nuevo);
-      writeDb(db);
+      guardarYRespaldar(db);
       return NextResponse.json({ producto: nuevo }, { status: 201 });
     }
 
@@ -289,14 +244,14 @@ export async function POST(req: NextRequest) {
             ? Boolean(body.disponible)
             : actual.disponible,
       };
-      writeDb(db);
+      guardarYRespaldar(db);
       return NextResponse.json({ producto: db.productosObsequio[idx] });
     }
 
     if (body?.accion === "eliminar_producto") {
       const id = String(body?.id || "");
       db.productosObsequio = db.productosObsequio.filter((p) => p._id !== id);
-      writeDb(db);
+      guardarYRespaldar(db);
       return NextResponse.json({ ok: true });
     }
 
@@ -366,7 +321,7 @@ export async function POST(req: NextRequest) {
 
     db.ultimoConsecutivo = siguiente;
     db.registros.push(nuevoRegistro);
-    writeDb(db);
+    guardarYRespaldar(db);
 
     return NextResponse.json({ registro: nuevoRegistro }, { status: 201 });
   } catch (error) {
@@ -393,7 +348,7 @@ export async function DELETE(req: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: "id requerido" }, { status: 400 });
   }
-  const db = readDb();
+  const db = leerObsequios();
   const antes = db.registros.length;
   db.registros = db.registros.filter((r) => r._id !== id);
   if (db.registros.length === antes) {
@@ -402,6 +357,6 @@ export async function DELETE(req: NextRequest) {
       { status: 404 }
     );
   }
-  writeDb(db);
+  guardarYRespaldar(db);
   return NextResponse.json({ ok: true });
 }

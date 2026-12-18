@@ -11,13 +11,16 @@ process.env.ACCOUNT_ID = "cuentadeprueba";
 process.env.ACCESS_KEY = process.env.SECRET_ACCESS_KEY = "x";
 process.env.BUCKET_NAME = "bucket-de-prueba";
 
-import { syncBackupToR2 } from "../lib/r2";
+import { getCloudBackupStatus, syncBackupToR2, syncObsequiosToR2 } from "../lib/r2";
+import { guardarObsequios, leerObsequios } from "../lib/obsequiosStore";
 import { readDb, writeDb } from "../lib/localdb";
 import { usuariosService } from "../services/usuarios.service";
 
 // Nube simulada: ninguna petición sale a la red
 let remoto: { body: string; meta: Record<string, string> } | null = null;
 let caida = false;
+const otros = new Map<string, string>();
+let alSubir: (() => void) | null = null;
 (S3Client.prototype as any).send = async (cmd: any) => {
   if (caida) throw Object.assign(new Error("network"), { code: "ETIMEDOUT" });
   const { Key, Body, Metadata } = cmd.input;
@@ -25,14 +28,27 @@ let caida = false;
   switch (cmd.constructor.name) {
     case "PutObjectCommand":
       if (esPrincipal) remoto = { body: Body, meta: Metadata };
+      else otros.set(Key, Body);
+      alSubir?.();
       return {};
     case "HeadObjectCommand":
       if (!remoto) throw { $metadata: { httpStatusCode: 404 } };
       return { Metadata: remoto.meta };
     case "GetObjectCommand":
+      if (!esPrincipal) {
+        if (!otros.has(Key)) throw Object.assign(new Error(), { name: "NoSuchKey" });
+        return { Body: { transformToString: async () => otros.get(Key) } };
+      }
       return { Body: { transformToString: async () => remoto!.body } };
+    case "DeleteObjectsCommand":
+      for (const o of cmd.input.Delete.Objects) otros.delete(o.Key);
+      return {};
     default:
-      return { Contents: [] };
+      return {
+        Contents: [...otros.keys()]
+          .filter((k) => k.startsWith(cmd.input.Prefix))
+          .map((k) => ({ Key: k, LastModified: new Date(k.match(/\d{4}-\d{2}-\d{2}/)![0]) })),
+      };
   }
 };
 const borrarDisco = () => {
@@ -70,4 +86,74 @@ test("Tras perder el disco con la nube caída, no se pisa el respaldo y se recup
   writeDb(otra);
   assert.equal((await syncBackupToR2()).synced, true);
   assert.equal(JSON.parse(remoto!.body).ventas.length, 2);
+});
+
+const OBS = "backups/obsequios-latest.json";
+const registrar = (id: string) => {
+  const db = leerObsequios();
+  const codigo = `OBS-${String(++db.ultimoConsecutivo).padStart(4, "0")}`;
+  db.registros.push({ _id: id, codigo } as any);
+  guardarObsequios(db);
+};
+const enNube = () => JSON.parse(otros.get(OBS)!).registros.map((r: any) => `${r._id}:${r.codigo}`);
+
+test("Los obsequios sobreviven a un reinicio con la nube caída, sin códigos repetidos", async () => {
+  borrarDisco();
+  assert.equal(await syncObsequiosToR2(), true, "sin datos en ningún lado no es un error");
+  registrar("a");
+  registrar("b");
+  assert.equal(await syncObsequiosToR2(), true);
+
+  borrarDisco();
+  caida = true;
+  registrar("c"); // con el sistema vacío vuelve a empezar en OBS-0001
+  assert.equal(await syncObsequiosToR2(), false);
+  assert.equal(getCloudBackupStatus().pendingSync, true);
+  assert.match(getCloudBackupStatus().lastError!, /Obsequios/);
+  caida = false;
+
+  assert.equal(await syncObsequiosToR2(), true);
+  assert.deepEqual(enNube(), ["a:OBS-0001", "b:OBS-0002", "c:OBS-0003"]);
+  assert.equal(leerObsequios().ultimoConsecutivo, 3);
+  assert.equal(await syncObsequiosToR2(), true);
+  assert.equal(enNube().length, 3);
+});
+
+test("Un obsequio registrado durante la subida también se respalda, y lo eliminado no vuelve", async () => {
+  registrar("d");
+  alSubir = () => {
+    alSubir = null;
+    registrar("e");
+  };
+  assert.equal(await syncObsequiosToR2(), true);
+  assert.equal(enNube().length, 5);
+
+  const db = leerObsequios();
+  db.registros = db.registros.filter((r) => r._id !== "a");
+  guardarObsequios(db);
+  await syncObsequiosToR2();
+  assert.equal(enNube().length, 4);
+});
+
+test("Un respaldo remoto ilegible no se sobrescribe", async () => {
+  borrarDisco();
+  const bueno = otros.get(OBS)!;
+  otros.set(OBS, "{dañado");
+  registrar("z");
+  assert.equal(await syncObsequiosToR2(), false);
+  assert.equal(otros.get(OBS), "{dañado");
+  otros.set(OBS, bueno);
+});
+
+test("Se conservan 30 copias diarias de obsequios", async () => {
+  for (let i = 1; i <= 40; i++) {
+    const dia = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+    otros.set(`backups/obsequios-historial/obsequios-${dia}.json`, "{}");
+  }
+  registrar("f");
+  assert.equal(await syncObsequiosToR2(), true);
+  const copias = [...otros.keys()].filter((k) => k.includes("obsequios-historial"));
+  assert.equal(copias.length, 30);
+  assert.ok(copias.includes(`backups/obsequios-historial/obsequios-${new Date().toISOString().slice(0, 10)}.json`));
+  assert.ok(otros.has(OBS));
 });

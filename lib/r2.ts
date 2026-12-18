@@ -16,11 +16,19 @@ import {
   restoreDb,
 } from "@/lib/localdb";
 import { mergeDbSchemas } from "@/lib/dbMerge";
+import {
+  combinarObsequios,
+  guardarEstadoNube,
+  guardarObsequios,
+  leerEstadoNube,
+  leerObsequios,
+  leerObsequiosCrudo,
+} from "@/lib/obsequiosStore";
 import { CloudBackupFile, CloudBackupStatus, DbSchema } from "@/types";
 
 const LATEST_KEY = "backups/database-latest.json";
 const HISTORY_PREFIX = "backups/historial/";
-const MAX_HISTORY_FILES = 5;
+const MAX_HISTORY_FILES = 30;
 const MAX_BACKUP_BYTES = 50 * 1024 * 1024; // 50 MB límite de seguridad
 const R2_TIMEOUT_MS = 12000;
 
@@ -28,7 +36,11 @@ const R2_TIMEOUT_MS = 12000;
 const ALLOWED_BACKUP_KEY_REGEX =
   /^backups\/(database-latest\.json|historial\/database-\d{4}-\d{2}-\d{2}\.json)$/;
 
-let syncInProgress = false;
+// En globalThis: Next carga este módulo por separado en cada ruta y en el arranque
+declare global {
+  var __wallposSyncEnCurso: { db: boolean; obsequios: boolean } | undefined;
+}
+const enCurso = (globalThis.__wallposSyncEnCurso ??= { db: false, obsequios: false });
 
 interface R2Config {
   accountId: string;
@@ -134,30 +146,46 @@ export function getCloudBackupStatus(): CloudBackupStatus {
   const configured = isR2Configured();
   const syncState = getSyncState();
   const hash = getDbHash();
+  const estadoObsequios = leerEstadoNube();
+  let obsequiosPendientes = true;
+  try {
+    const obsequios = leerObsequiosCrudo();
+    obsequiosPendientes = Boolean(obsequios && obsequios.hash !== estadoObsequios.hash);
+  } catch {
+    // Archivo ilegible: se informa como pendiente sin frenar el respaldo principal
+  }
 
   return {
     configured,
-    pendingSync: !syncState.lastSyncedHash || syncState.lastSyncedHash !== hash,
+    pendingSync:
+      !syncState.lastSyncedHash ||
+      syncState.lastSyncedHash !== hash ||
+      obsequiosPendientes,
     lastModifiedAt: syncState.lastModifiedAt,
     lastSyncedAt: syncState.lastSyncedAt,
     lastBackupKey: syncState.lastBackupKey,
-    lastError: syncState.lastError,
+    lastError: syncState.lastError || estadoObsequios.error,
   };
 }
 
-async function cleanupOldSnapshots(client: S3Client, bucketName: string): Promise<void> {
+async function cleanupOldSnapshots(
+  client: S3Client,
+  bucketName: string,
+  prefijo = HISTORY_PREFIX,
+  claveValida = ALLOWED_BACKUP_KEY_REGEX
+): Promise<void> {
   try {
     const listed = await client.send(
       new ListObjectsV2Command({
         Bucket: bucketName,
-        Prefix: HISTORY_PREFIX,
+        Prefix: prefijo,
         MaxKeys: 200,
       }),
       { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
     );
 
     const items = (listed.Contents || [])
-      .filter((o) => o.Key && ALLOWED_BACKUP_KEY_REGEX.test(o.Key))
+      .filter((o) => o.Key && claveValida.test(o.Key))
       .sort((a, b) => {
         const ta = a.LastModified ? a.LastModified.getTime() : 0;
         const tb = b.LastModified ? b.LastModified.getTime() : 0;
@@ -208,7 +236,7 @@ export async function syncBackupToR2(options?: {
     return reconcileWithR2();
   }
 
-  if (syncInProgress) {
+  if (enCurso.db) {
     return {
       synced: false,
       skipped: true,
@@ -217,7 +245,7 @@ export async function syncBackupToR2(options?: {
     };
   }
 
-  syncInProgress = true;
+  enCurso.db = true;
 
   try {
     const { json, hash, sizeBytes } = getRawDbJson();
@@ -296,7 +324,7 @@ export async function syncBackupToR2(options?: {
       message: safeMsg,
     };
   } finally {
-    syncInProgress = false;
+    enCurso.db = false;
   }
 }
 
@@ -456,7 +484,7 @@ export async function reconcileWithR2(): Promise<{
     };
   }
 
-  if (syncInProgress) {
+  if (enCurso.db) {
     return {
       synced: false,
       pulled: false,
@@ -466,7 +494,7 @@ export async function reconcileWithR2(): Promise<{
     };
   }
 
-  syncInProgress = true;
+  enCurso.db = true;
   let pulled = false;
   let pushed = false;
 
@@ -591,7 +619,7 @@ export async function reconcileWithR2(): Promise<{
       message: safeMsg,
     };
   } finally {
-    syncInProgress = false;
+    enCurso.db = false;
   }
 }
 
@@ -631,39 +659,66 @@ export async function generarPresignedUrlSubida(
 }
 
 const OBSEQUIOS_KEY = "backups/obsequios-latest.json";
+const OBSEQUIOS_HISTORY_PREFIX = "backups/obsequios-historial/";
 
-export async function syncObsequiosToR2(rawJson: string): Promise<void> {
+/**
+ * Respalda los obsequios si cambiaron. Un equipo que nunca leyó la nube (ej. disco recién
+ * borrado) primero recupera lo que haya en ella, y mientras no pueda leerla no sube nada.
+ * Devuelve false si quedó pendiente.
+ */
+export async function syncObsequiosToR2(): Promise<boolean> {
   const cfg = getR2Config();
-  if (!cfg) return;
+  if (!cfg || enCurso.obsequios) return false;
+  enCurso.obsequios = true;
   try {
     const client = createR2Client(cfg);
-    await client.send(
-      new PutObjectCommand({
-        Bucket: cfg.bucketName,
-        Key: OBSEQUIOS_KEY,
-        Body: rawJson,
-        ContentType: "application/json",
-      })
-    );
-  } catch {
-    // No bloquear operación local si falla red
-  }
-}
 
-export async function restoreObsequiosFromR2(): Promise<string | null> {
-  const cfg = getR2Config();
-  if (!cfg) return null;
-  try {
-    const client = createR2Client(cfg);
-    const res = await client.send(
-      new GetObjectCommand({
-        Bucket: cfg.bucketName,
-        Key: OBSEQUIOS_KEY,
-      })
-    );
-    const text = await res.Body?.transformToString("utf-8");
-    return text || null;
-  } catch {
-    return null;
+    if (!leerEstadoNube().hash) {
+      let remoto: string | undefined;
+      try {
+        const res = await client.send(
+          new GetObjectCommand({ Bucket: cfg.bucketName, Key: OBSEQUIOS_KEY }),
+          { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
+        );
+        remoto = (await res.Body?.transformToString("utf-8")) || "";
+      } catch (err) {
+        const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+        if (e?.name !== "NoSuchKey" && e?.$metadata?.httpStatusCode !== 404) throw err;
+      }
+      if (remoto !== undefined) guardarObsequios(combinarObsequios(leerObsequios(), remoto));
+      else if (!leerObsequiosCrudo()) guardarEstadoNube({ hash: "sin-datos", error: null });
+    }
+
+    // Se repite si registraron otro obsequio mientras se subía el anterior
+    for (;;) {
+      const actual = leerObsequiosCrudo();
+      if (!actual || leerEstadoNube().hash === actual.hash) break;
+      const fecha = new Date().toISOString().slice(0, 10);
+      for (const Key of [OBSEQUIOS_KEY, `${OBSEQUIOS_HISTORY_PREFIX}obsequios-${fecha}.json`]) {
+        await client.send(
+          new PutObjectCommand({
+            Bucket: cfg.bucketName,
+            Key,
+            Body: actual.json,
+            ContentType: "application/json; charset=utf-8",
+          }),
+          { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
+        );
+      }
+      guardarEstadoNube({ hash: actual.hash, error: null });
+      await cleanupOldSnapshots(
+        client,
+        cfg.bucketName,
+        OBSEQUIOS_HISTORY_PREFIX,
+        /^backups\/obsequios-historial\/obsequios-\d{4}-\d{2}-\d{2}\.json$/
+      );
+    }
+    return true;
+  } catch (err) {
+    console.error("[r2] No se pudieron respaldar los obsequios:", err);
+    guardarEstadoNube({ error: `Obsequios: ${sanitizeR2Error(err)}` });
+    return false;
+  } finally {
+    enCurso.obsequios = false;
   }
 }

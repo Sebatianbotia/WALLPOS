@@ -6,6 +6,7 @@ import {
   isR2Configured,
   listCloudBackups,
   syncBackupToR2,
+  syncObsequiosToR2,
   reconcileWithR2,
 } from "@/lib/r2";
 
@@ -96,11 +97,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const obsequiosOk = await syncObsequiosToR2();
     const result =
       mode === "reconcile"
         ? await reconcileWithR2()
         : await syncBackupToR2({ force });
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json({ ...result, obsequiosOk }, { status: 200 });
   } catch (error: any) {
     console.error("[POST /api/respaldo/nube]", error);
     return NextResponse.json(
