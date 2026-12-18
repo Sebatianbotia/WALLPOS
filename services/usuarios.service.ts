@@ -230,7 +230,11 @@ export const usuariosService = {
     const diffMs = Date.now() - new Date(sesion.ultimoAcceso).getTime();
     if (diffMs > 60_000) {
       db.sesiones![idx] = { ...sesion, ultimoAcceso: new Date().toISOString() };
-      writeDb(db);
+      try {
+        writeDb(db);
+      } catch {
+        // Registrar el último acceso no es crítico: no bloquear la petición
+      }
     }
     return true;
   },

@@ -5,6 +5,7 @@ import path from "path";
 import crypto from "crypto";
 import { syncObsequiosToR2 } from "@/lib/r2";
 import { getSessionUser } from "@/lib/auth-server";
+import { escribirArchivoAtomico, leerJsonSeguro } from "@/lib/jsonStore";
 import {
   ProductoObsequio,
   RegistroObsequio,
@@ -37,29 +38,26 @@ function getObsequiosPath(): string {
 
 function readDb(): ObsequiosDb {
   const filePath = getObsequiosPath();
-  if (!fs.existsSync(filePath)) return { ...DEFAULT_DB };
-  try {
-    const raw = fs.readFileSync(filePath, "utf-8");
-    const parsed = JSON.parse(raw);
+  if (!fs.existsSync(filePath)) return structuredClone(DEFAULT_DB);
+  return leerJsonSeguro(filePath, (raw) => {
+    const parsed = raw as Partial<ObsequiosDb>;
     return {
-      productosObsequio: Array.isArray(parsed?.productosObsequio)
+      productosObsequio: Array.isArray(parsed.productosObsequio)
         ? parsed.productosObsequio
         : [],
-      registros: Array.isArray(parsed?.registros) ? parsed.registros : [],
+      registros: Array.isArray(parsed.registros) ? parsed.registros : [],
       ultimoConsecutivo:
-        typeof parsed?.ultimoConsecutivo === "number"
+        typeof parsed.ultimoConsecutivo === "number"
           ? parsed.ultimoConsecutivo
           : 0,
     };
-  } catch {
-    return { ...DEFAULT_DB };
-  }
+  });
 }
 
 function writeDb(db: ObsequiosDb): void {
   const filePath = getObsequiosPath();
   const json = JSON.stringify(db, null, 2);
-  fs.writeFileSync(filePath, json, "utf-8");
+  escribirArchivoAtomico(filePath, json, { conservarPrevio: true });
   syncObsequiosToR2(json).catch(() => {});
 }
 

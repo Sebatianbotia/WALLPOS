@@ -18,6 +18,7 @@ import {
   SesionUsuario,
   ConfiguracionRestaurante,
 } from "@/types";
+import { escribirArchivoAtomico, leerJsonSeguro } from "@/lib/jsonStore";
 
 export const CONFIG_RESTAURANTE_DEFECTO: ConfiguracionRestaurante = {
   moduloCocinaActivo: false,
@@ -302,37 +303,22 @@ export function readDb(): DbSchema {
       ordenes: [],
       historial: [],
     };
-    fs.writeFileSync(dbPath, JSON.stringify(initialData, null, 2), "utf-8");
+    escribirArchivoAtomico(dbPath, JSON.stringify(initialData, null, 2));
     return initialData;
   }
-  try {
-    const raw = fs.readFileSync(dbPath, "utf-8");
-    const parsed = JSON.parse(raw);
-    const { data, changed } = normalizeDbData(parsed);
+  const { data, changed } = leerJsonSeguro(dbPath, (raw) =>
+    normalizeDbData(raw as Record<string, any>)
+  );
 
-    if (changed) {
+  if (changed) {
+    try {
       writeDb(data);
+    } catch {
+      // La normalización se reintentará en la próxima lectura
     }
-
-    return data;
-  } catch (error) {
-    console.error("Error reading database file:", error);
-    return {
-      usuarios: [],
-      categorias: [],
-      productos: [],
-      ventas: [],
-      gruposAcompanantes: ACOMPANANTES_DEFECTO,
-      configuracionComanda: CONFIG_COMANDA_DEFECTO,
-      configuracionRestaurante: { ...CONFIG_RESTAURANTE_DEFECTO },
-      movimientosCaja: [],
-      zonas: ZONAS_DEFECTO,
-      mesas: MESAS_DEFECTO,
-      elementosPlano: [],
-      ordenes: [],
-      historial: [],
-    };
   }
+
+  return data;
 }
 
 export function getDbMetadata() {
@@ -452,7 +438,7 @@ export function restoreDb(raw: unknown): DbSchema {
     fs.copyFileSync(dbPath, safetyBackupPath);
   }
 
-  fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), "utf-8");
+  escribirArchivoAtomico(dbPath, JSON.stringify(data, null, 2));
   updateSyncState({ lastModifiedAt: new Date().toISOString() });
   return data;
 }
@@ -460,10 +446,11 @@ export function restoreDb(raw: unknown): DbSchema {
 export function writeDb(data: DbSchema) {
   try {
     const { dbPath } = getDbPaths();
-    fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), "utf-8");
+    escribirArchivoAtomico(dbPath, JSON.stringify(data, null, 2), { conservarPrevio: true });
     updateSyncState({ lastModifiedAt: new Date().toISOString() });
   } catch (err) {
     console.error("Error writing to database:", err);
+    throw new Error("No se pudieron guardar los datos en el disco. Intenta de nuevo.");
   }
 }
 
