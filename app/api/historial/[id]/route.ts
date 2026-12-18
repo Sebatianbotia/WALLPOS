@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { readDb, writeDb } from "@/lib/localdb";
 
 // ─────────────────────────────────────────
@@ -8,6 +9,9 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth("ver_ventas");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id } = await params;
 
@@ -42,6 +46,9 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth("anular_venta");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id } = await params;
 

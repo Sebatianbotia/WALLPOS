@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { restoreBackupFromR2, isR2Configured } from "@/lib/r2";
 
 /**
@@ -6,6 +7,9 @@ import { restoreBackupFromR2, isR2Configured } from "@/lib/r2";
  * Descarga y restaura un respaldo específico desde Cloudflare R2 previa validación estricta.
  */
 export async function POST(request: Request) {
+  const auth = await requireAuth("gestionar_config");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     if (!isR2Configured()) {
       return NextResponse.json(

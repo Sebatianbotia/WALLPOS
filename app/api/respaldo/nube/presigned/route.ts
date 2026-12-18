@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { generarPresignedUrlSubida, isR2Configured } from "@/lib/r2";
 
 export async function POST(request: Request) {
+  const auth = await requireAuth("ver_ventas");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     if (!isR2Configured()) {
       return NextResponse.json(

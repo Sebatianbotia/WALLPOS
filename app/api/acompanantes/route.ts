@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { acompanantesService } from "@/services/acompanantes.service";
 
 // GET /api/acompanantes → Lista todos los grupos de acompañantes
@@ -18,6 +19,9 @@ export async function GET() {
 // POST /api/acompanantes → Crea un nuevo grupo de acompañantes
 // Body: { nombre: string; opciones: string[] }
 export async function POST(request: Request) {
+  const auth = await requireAuth("editar_menu");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
     const { nombre, opciones } = body as { nombre: string; opciones: string[] };

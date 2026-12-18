@@ -381,6 +381,16 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "No autorizado." }, { status: 401 });
+  }
+  if (user.rol !== "admin" && !user.puedeEntregarObsequios) {
+    return NextResponse.json(
+      { error: "No tienes permiso para eliminar obsequios." },
+      { status: 403 }
+    );
+  }
   const id = req.nextUrl.searchParams.get("id");
   if (!id) {
     return NextResponse.json({ error: "id requerido" }, { status: 400 });

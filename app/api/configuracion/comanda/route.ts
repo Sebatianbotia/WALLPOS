@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { readDb, writeDb, CONFIG_COMANDA_DEFECTO } from "@/lib/localdb";
 import { ConfiguracionComanda } from "@/types";
 
@@ -14,6 +15,9 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const auth = await requireAuth(["gestionar_config", "cobrar_orden"]);
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body: Partial<ConfiguracionComanda> = await request.json();
     const db = readDb();

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { cajaService } from "@/services/caja.service";
 
 // DELETE /api/caja/[id] → Elimina un movimiento manual de caja
@@ -6,6 +7,9 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth("gestionar_caja");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id } = await params;
     const ok = cajaService.eliminarMovimiento(id);

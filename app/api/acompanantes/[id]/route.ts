@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { acompanantesService } from "@/services/acompanantes.service";
 
 // PUT /api/acompanantes/[id] → Actualiza un grupo de acompañantes
@@ -6,6 +7,9 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth("editar_menu");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id } = await params;
     const body = await request.json();
@@ -45,6 +49,9 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth("editar_menu");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id } = await params;
     const ok = acompanantesService.eliminar(id);

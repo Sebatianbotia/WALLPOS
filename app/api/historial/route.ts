@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { ventasService } from "@/services/ventas.service";
 
 export async function GET() {
+  const auth = await requireAuth("ver_ventas");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { ventas } = ventasService.obtenerTodas();
     // Compatibilidad con cualquier llamada residual

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
+import { hasPermission } from "@/lib/roles";
 import {
   getCloudBackupStatus,
   isR2Configured,
@@ -13,6 +15,9 @@ import {
  * - Con ?list=1: consulta la lista de respaldos disponibles en Cloudflare R2.
  */
 export async function GET(request: Request) {
+  const auth = await requireAuth("gestionar_config");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { searchParams } = new URL(request.url);
     const includeList = searchParams.get("list") === "1";
@@ -51,8 +56,12 @@ export async function GET(request: Request) {
 /**
  * POST /api/respaldo/nube
  * Sincroniza la base de datos local con Cloudflare R2 si hay cambios pendientes (o force=true).
+ * El respaldo automático corre en la sesión de cualquier rol; forzar o reconciliar es solo de administración.
  */
 export async function POST(request: Request) {
+  const auth = await requireAuth();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     let force = false;
     let mode: "push" | "reconcile" = "push";
@@ -64,6 +73,16 @@ export async function POST(request: Request) {
       }
     } catch {
       // Body vacío es válido
+    }
+
+    if (
+      (force || mode === "reconcile") &&
+      !hasPermission(auth.user.rol, "gestionar_config")
+    ) {
+      return NextResponse.json(
+        { error: "No tienes permisos suficientes para realizar esta acción." },
+        { status: 403 }
+      );
     }
 
     if (!isR2Configured()) {

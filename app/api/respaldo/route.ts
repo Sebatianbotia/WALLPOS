@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth-server";
 import { getDbMetadata, readDb, restoreDb } from "@/lib/localdb";
 
 /**
@@ -7,6 +8,9 @@ import { getDbMetadata, readDb, restoreDb } from "@/lib/localdb";
  * - Con ?download=1: descarga el archivo JSON completo de la base de datos.
  */
 export async function GET(request: Request) {
+  const auth = await requireAuth("gestionar_config");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { searchParams } = new URL(request.url);
     const download = searchParams.get("download") === "1";
@@ -46,6 +50,9 @@ export async function GET(request: Request) {
  * Restaura una copia de seguridad JSON validada en database.json.
  */
 export async function POST(request: Request) {
+  const auth = await requireAuth("gestionar_config");
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const body = await request.json();
     const payload =
