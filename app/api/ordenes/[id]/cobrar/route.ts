@@ -17,6 +17,7 @@ export async function POST(
       pagos: body?.pagos,
       descuento: body?.descuento,
       propina: body?.propina,
+      valorDomicilio: body?.valorDomicilio,
       cliente: body?.cliente,
       notas: body?.notas,
       cajeroNombre: auth.user.nombre,

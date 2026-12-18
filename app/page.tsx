@@ -87,6 +87,8 @@ export default function PuntoDeVenta() {
   // Estado del Carrito / Venta en armado
   const [carrito, setCarrito] = useState<ItemCarrito[]>([]);
   const [tipoServicio, setTipoServicio] = useState<Exclude<TipoServicio, "mesa">>("llevar");
+  const [valorDomicilioInput, setValorDomicilioInput] = useState<number>(0);
+  const valorDomicilio = tipoServicio === "domicilio" ? valorDomicilioInput : 0;
   const [cliente, setCliente] = useState("");
   const [metodoPago, setMetodoPago] = useState<MetodoPago>("efectivo");
   const [notas, setNotas] = useState("");
@@ -262,6 +264,7 @@ export default function PuntoDeVenta() {
     setCarrito([]);
     setCliente("");
     setNotas("");
+    setValorDomicilioInput(0);
     setDescuento(0);
     setTipoDescuentoManual("monto");
     setDescuentoPctInput(0);
@@ -274,8 +277,8 @@ export default function PuntoDeVenta() {
 
   const totalVenta = useMemo(() => {
     const desc = Math.max(0, Math.min(subtotalVenta, descuento));
-    return Math.max(0, subtotalVenta - desc);
-  }, [subtotalVenta, descuento]);
+    return Math.max(0, subtotalVenta - desc + valorDomicilio);
+  }, [subtotalVenta, descuento, valorDomicilio]);
 
   const cantidadTotalItems = useMemo(() => {
     return carrito.reduce((sum, item) => sum + item.cantidad, 0);
@@ -292,6 +295,7 @@ export default function PuntoDeVenta() {
         cliente: cliente.trim() || (tipoServicio === "domicilio" ? "Domicilio" : "Para Llevar"),
         metodoPago,
         descuento,
+        valorDomicilio,
         notas: notas.trim(),
         items: carrito.map((item) => ({
           idProducto: item.producto._id,
@@ -353,6 +357,7 @@ export default function PuntoDeVenta() {
             metodoPago,
             descuento,
             propina: 0,
+            valorDomicilio,
             cliente: payload.cliente,
             notas: payload.notas,
           }),
@@ -825,6 +830,29 @@ export default function PuntoDeVenta() {
               ))}
             </div>
 
+            {tipoServicio === "domicilio" && (
+              <div>
+                <label
+                  htmlFor="valor-domicilio"
+                  className="text-[11px] font-medium text-zinc-400 block mb-1"
+                >
+                  Valor del domicilio
+                </label>
+                <input
+                  id="valor-domicilio"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  placeholder="0"
+                  value={valorDomicilioInput || ""}
+                  onChange={(e) =>
+                    setValorDomicilioInput(Math.max(0, Math.round(Number(e.target.value)) || 0))
+                  }
+                  className="w-full h-9 bg-zinc-950/80 border border-zinc-800/90 rounded-lg px-3 text-xs text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-zinc-600 focus:bg-zinc-950 transition-colors"
+                />
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-[11px] font-medium text-zinc-400 block mb-1">
@@ -981,6 +1009,14 @@ export default function PuntoDeVenta() {
               </div>
             )}
 
+            {valorDomicilio > 0 && (
+              <div className="flex items-baseline justify-between text-xs text-zinc-400">
+                <span>Domicilio</span>
+                <span className="tabular-nums text-zinc-200">
+                  {formatearMoneda(valorDomicilio)}
+                </span>
+              </div>
+            )}
             <div className="flex items-baseline justify-between">
               <span className="text-xs text-zinc-400">Total a Pagar</span>
               <span className="text-2xl font-semibold tabular-nums text-emerald-400">
@@ -1318,6 +1354,15 @@ export default function PuntoDeVenta() {
                   </div>
                 ))}
               </div>
+
+              {ventaRealizada.valorDomicilio ? (
+                <div className="flex justify-between text-zinc-400">
+                  <span>Domicilio</span>
+                  <span className="tabular-nums text-zinc-200">
+                    {formatearMoneda(ventaRealizada.valorDomicilio)}
+                  </span>
+                </div>
+              ) : null}
 
               <div className="pt-2.5 border-t border-zinc-800 flex justify-between items-center text-sm">
                 <span className="font-medium text-zinc-300">Total cobrado</span>

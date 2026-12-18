@@ -98,6 +98,9 @@ export function canAccessPage(
   if (pathname === "/caja" || pathname.startsWith("/caja/")) {
     return hasPermission(rol, "gestionar_caja");
   }
+  if (pathname === "/domicilios" || pathname.startsWith("/domicilios/")) {
+    return hasPermission(rol, "gestionar_caja");
+  }
   if (pathname === "/balance" || pathname.startsWith("/balance/")) {
     return hasPermission(rol, "ver_ventas");
   }

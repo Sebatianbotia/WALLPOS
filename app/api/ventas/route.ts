@@ -47,6 +47,7 @@ export async function POST(request: Request) {
       tipoServicio,
       descuento,
       propina,
+      valorDomicilio,
       pagos,
     } = body as {
       cliente?: string;
@@ -62,6 +63,7 @@ export async function POST(request: Request) {
       tipoServicio?: TipoServicio;
       descuento?: number;
       propina?: number;
+      valorDomicilio?: number;
       pagos?: PagoParcial[];
     };
 
@@ -80,6 +82,7 @@ export async function POST(request: Request) {
       tipoServicio,
       descuento,
       propina,
+      valorDomicilio,
       pagos,
       cajeroNombre: auth.user.nombre,
     });

@@ -209,7 +209,8 @@ export function construirTicketEscPos(
         : (venta.items || []).reduce((s, i) => s + (i.subtotal || 0), 0);
     const tieneExtras =
       Boolean(venta.descuento && venta.descuento > 0) ||
-      Boolean(venta.propina && venta.propina > 0);
+      Boolean(venta.propina && venta.propina > 0) ||
+      Boolean(venta.valorDomicilio);
 
     if (esFactura || tieneExtras) {
       b.bold(true).line(
@@ -222,6 +223,9 @@ export function construirTicketEscPos(
     }
     if (venta.descuento && venta.descuento > 0) {
       b.line(ajustarDosColumnas("Descuento:", `-${formatearMoneda(venta.descuento)}`, ancho));
+    }
+    if (venta.valorDomicilio) {
+      b.line(ajustarDosColumnas("Domicilio:", formatearMoneda(venta.valorDomicilio), ancho));
     }
     if (venta.propina && venta.propina > 0) {
       const etiq =

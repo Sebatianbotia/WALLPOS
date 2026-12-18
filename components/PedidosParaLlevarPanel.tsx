@@ -48,6 +48,7 @@ export interface PedidoLlevarResumen {
   subtotal: number;
   descuento: number;
   propina: number;
+  valorDomicilio: number;
   total: number;
   metodoPago?: MetodoPago;
   meseroNombre?: string;
@@ -76,6 +77,7 @@ export default function PedidosParaLlevarPanel({
   const [montoRecibido, setMontoRecibido] = useState<number>(0);
   const [descuentoTipo, setDescuentoTipo] = useState<"monto" | "porcentaje">("monto");
   const [descuentoValor, setDescuentoValor] = useState<number>(0);
+  const [valorDomicilio, setValorDomicilio] = useState<number>(0);
   const [cobrando, setCobrando] = useState(false);
 
   const cargarPedidos = useCallback(async () => {
@@ -135,6 +137,7 @@ export default function PedidosParaLlevarPanel({
       subtotal: p.subtotal,
       descuento: p.descuento,
       propina: p.propina,
+      valorDomicilio: p.valorDomicilio,
       total: p.total,
       notas: p.notas,
       tipoServicio: p.tipoServicio,
@@ -196,6 +199,7 @@ export default function PedidosParaLlevarPanel({
     setMontoRecibido(0);
     setDescuentoTipo("monto");
     setDescuentoValor(p.descuento || 0);
+    setValorDomicilio(p.valorDomicilio || 0);
   }
 
   const descuentoCalculado = useMemo(() => {
@@ -211,8 +215,8 @@ export default function PedidosParaLlevarPanel({
 
   const totalCobrar = useMemo(() => {
     if (!pedidoCobrar) return 0;
-    return Math.max(0, pedidoCobrar.subtotal - descuentoCalculado);
-  }, [pedidoCobrar, descuentoCalculado]);
+    return Math.max(0, pedidoCobrar.subtotal - descuentoCalculado + valorDomicilio);
+  }, [pedidoCobrar, descuentoCalculado, valorDomicilio]);
 
   const vuelto = useMemo(() => {
     if (metodoPago !== "efectivo") return 0;
@@ -235,6 +239,7 @@ export default function PedidosParaLlevarPanel({
           metodoPago,
           descuento: descuentoCalculado,
           propina: 0,
+          valorDomicilio,
           cliente: pedidoCobrar.cliente,
           notas: pedidoCobrar.notas,
         }),
@@ -544,6 +549,12 @@ export default function PedidosParaLlevarPanel({
                     <span>-{formatearMoneda(pedidoDetalle.descuento)}</span>
                   </div>
                 )}
+                {pedidoDetalle.valorDomicilio > 0 && (
+                  <div className="flex justify-between text-zinc-400">
+                    <span>Domicilio</span>
+                    <span>{formatearMoneda(pedidoDetalle.valorDomicilio)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-sm font-semibold text-emerald-400 pt-1">
                   <span>Total</span>
                   <span>{formatearMoneda(pedidoDetalle.total)}</span>
@@ -596,6 +607,29 @@ export default function PedidosParaLlevarPanel({
             </div>
 
             <div className="space-y-3">
+              {pedidoCobrar.tipoServicio === "domicilio" && (
+                <div>
+                  <label
+                    htmlFor="cobro-valor-domicilio"
+                    className="text-xs text-zinc-400 block mb-1"
+                  >
+                    Valor del domicilio
+                  </label>
+                  <input
+                    id="cobro-valor-domicilio"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={valorDomicilio || ""}
+                    onChange={(e) =>
+                      setValorDomicilio(Math.max(0, Math.round(Number(e.target.value)) || 0))
+                    }
+                    placeholder="0"
+                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-lg text-sm text-zinc-100"
+                  />
+                </div>
+              )}
+
               <div>
                 <label className="text-xs text-zinc-400 block mb-1">
                   Descuento independiente

@@ -1,4 +1,5 @@
 import { leerDbCompartida, readDb, writeDb, generateId, generateOrderCode } from "@/lib/localdb";
+import { normalizarValorDomicilio } from "@/lib/domicilio";
 import { ventasService } from "@/services/ventas.service";
 import {
   AcompananteSeleccionado,
@@ -25,12 +26,14 @@ function recalcularTotales(orden: OrdenMesa): OrdenMesa {
   const subtotal = activos.reduce((sum, item) => sum + item.subtotal, 0);
   const descuento = Math.max(0, Math.min(subtotal, orden.descuento || 0));
   const propina = Math.max(0, orden.propina || 0);
-  const total = Math.max(0, subtotal - descuento + propina);
+  const valorDomicilio = normalizarValorDomicilio(orden.tipoServicio, orden.valorDomicilio);
+  const total = Math.max(0, subtotal - descuento + propina + valorDomicilio);
   return {
     ...orden,
     subtotal,
     descuento,
     propina,
+    valorDomicilio: valorDomicilio || undefined,
     total,
   };
 }
@@ -52,6 +55,7 @@ export const ordenesService = {
     tipoServicio: Exclude<TipoServicio, "mesa">;
     cliente?: string;
     notas?: string;
+    valorDomicilio?: number;
     items: NuevoItemOrdenInput[];
     meseroId?: string;
     meseroNombre?: string;
@@ -98,6 +102,7 @@ export const ordenesService = {
       subtotal: 0,
       descuento: 0,
       propina: 0,
+      valorDomicilio: datos.valorDomicilio,
       total: 0,
       notas: datos.notas?.trim() || undefined,
       creadaAt: ahora,
@@ -259,6 +264,7 @@ export const ordenesService = {
       pagos?: PagoParcial[];
       descuento?: number;
       propina?: number;
+      valorDomicilio?: number;
       cliente?: string;
       notas?: string;
       cajeroNombre?: string;
@@ -284,7 +290,11 @@ export const ordenesService = {
     const subtotal = itemsActivos.reduce((s, i) => s + i.subtotal, 0);
     const descuento = Math.max(0, Math.min(subtotal, Number(datos.descuento) || 0));
     const propina = Math.max(0, Number(datos.propina) || 0);
-    const totalFinal = Math.max(0, subtotal - descuento + propina);
+    const valorDomicilio = normalizarValorDomicilio(
+      orden.tipoServicio,
+      datos.valorDomicilio ?? orden.valorDomicilio
+    );
+    const totalFinal = Math.max(0, subtotal - descuento + propina + valorDomicilio);
 
     if (datos.metodoPago === "mixto") {
       const sumaPagos = (datos.pagos || []).reduce((s, p) => s + (Number(p.monto) || 0), 0);
@@ -299,6 +309,7 @@ export const ordenesService = {
       pagos: datos.pagos,
       descuento,
       propina,
+      valorDomicilio,
       notas: datos.notas?.trim() || orden.notas,
       ordenId: orden._id,
       tipoServicio: orden.tipoServicio,
@@ -327,6 +338,7 @@ export const ordenesService = {
         ...dbActualizada.ordenes![ordenIdx2],
         descuento,
         propina,
+        valorDomicilio: valorDomicilio || undefined,
         subtotal,
         total: totalFinal,
         estado: "pagada",

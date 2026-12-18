@@ -10,6 +10,7 @@ import {
   BookOpen,
   ReceiptText,
   Wallet,
+  Bike,
   Scale,
   LogOut,
   Settings,
@@ -51,6 +52,12 @@ const NAV_ITEMS = [
     href: "/caja",
     label: "Caja",
     icon: Wallet,
+    exact: false,
+  },
+  {
+    href: "/domicilios",
+    label: "Domicilios",
+    icon: Bike,
     exact: false,
   },
   {

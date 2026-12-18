@@ -164,7 +164,8 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
 
   const tieneExtras =
     Boolean(venta.descuento && venta.descuento > 0) ||
-    Boolean(venta.propina && venta.propina > 0);
+    Boolean(venta.propina && venta.propina > 0) ||
+    Boolean(venta.valorDomicilio);
   const subtotalBase =
     typeof venta.subtotal === "number"
       ? venta.subtotal
@@ -179,6 +180,10 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
     }
       ${venta.descuento && venta.descuento > 0
       ? `<div class="meta-fila"><span>Descuento:</span><span>-${formatearMoneda(venta.descuento)}</span></div>`
+      : ""
+    }
+      ${venta.valorDomicilio
+      ? `<div class="meta-fila"><span>Domicilio:</span><span>${formatearMoneda(venta.valorDomicilio)}</span></div>`
       : ""
     }
       ${venta.propina && venta.propina > 0

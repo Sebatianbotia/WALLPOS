@@ -1,4 +1,5 @@
 import { readDb, writeDb, generateId, generateSaleCode } from "@/lib/localdb";
+import { normalizarValorDomicilio } from "@/lib/domicilio";
 import { filtrarPorPeriodo } from "@/lib/dateFilters";
 import {
   Venta,
@@ -87,6 +88,7 @@ export const ventasService = {
     comensales?: number;
     descuento?: number;
     propina?: number;
+    valorDomicilio?: number;
     pagos?: PagoParcial[];
   }): Venta {
     if (!datos.items || datos.items.length === 0) {
@@ -133,7 +135,9 @@ export const ventasService = {
     const subtotal = itemsProcesados.reduce((acc, curr) => acc + curr.subtotal, 0);
     const descuento = Math.max(0, Math.min(subtotal, Number(datos.descuento) || 0));
     const propina = Math.max(0, Number(datos.propina) || 0);
-    const total = Math.max(0, subtotal - descuento + propina);
+    const tipoServicio = datos.tipoServicio || "llevar";
+    const valorDomicilio = normalizarValorDomicilio(tipoServicio, datos.valorDomicilio);
+    const total = Math.max(0, subtotal - descuento + propina + valorDomicilio);
 
     const nuevaVenta: Venta = {
       _id: generateId(),
@@ -145,10 +149,11 @@ export const ventasService = {
       subtotal,
       descuento,
       propina,
+      valorDomicilio: valorDomicilio || undefined,
       total,
       notas: datos.notas?.trim() || "",
       ordenId: datos.ordenId,
-      tipoServicio: datos.tipoServicio || "llevar",
+      tipoServicio,
       mesaId: datos.mesaId,
       mesaNombre: datos.mesaNombre,
       meseroNombre: datos.meseroNombre,

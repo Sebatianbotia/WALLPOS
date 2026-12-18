@@ -117,6 +117,7 @@ export function exportarVentasACSV(
     Cliente: v.cliente || "Consumidor Final",
     MetodoPago: (v.metodoPago || "").toUpperCase(),
     Items: v.items?.reduce((sum, item) => sum + (item.cantidad || 0), 0) || 0,
+    Domicilio: v.valorDomicilio || 0,
     Total: v.total,
     Notas: v.notas || "",
   }));
@@ -143,6 +144,7 @@ export function exportarVentasAExcel(
     "Método de Pago": (v.metodoPago || "").toUpperCase(),
     "Items Totales":
       v.items?.reduce((sum, item) => sum + (item.cantidad || 0), 0) || 0,
+    "Domicilio ($)": v.valorDomicilio || 0,
     "Total ($)": v.total,
     Notas: v.notas || "",
   }));
@@ -154,6 +156,7 @@ export function exportarVentasAExcel(
       Cliente: `Ventas: ${metricas.totalVentas}`,
       "Método de Pago": `Items: ${metricas.productosVendidos}`,
       "Items Totales": metricas.productosVendidos,
+      "Domicilio ($)": ventas.reduce((s, v) => s + (v.valorDomicilio || 0), 0),
       "Total ($)": metricas.totalRecaudado,
       Notas: `Ticket Promedio: ${formatearMoneda(metricas.ticketPromedio)}`,
     });
@@ -326,6 +329,11 @@ export function generarTirillaPDFBlob(
 
   const finalY = (doc as any).lastAutoTable?.finalY || y + 10;
   let ty = finalY + 5;
+  if (venta.valorDomicilio) {
+    doc.setFontSize(8);
+    doc.text(`Domicilio: ${formatearMoneda(venta.valorDomicilio)}`, 75, ty, { align: "right" });
+    ty += 5;
+  }
   doc.setFont("courier", "bold");
   doc.setFontSize(10);
   doc.text(`TOTAL: ${formatearMoneda(venta.total)}`, 75, ty, {

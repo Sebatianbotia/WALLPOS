@@ -144,6 +144,7 @@ export interface OrdenMesa {
   subtotal: number;
   descuento: number;
   propina: number;
+  valorDomicilio?: number;
   total: number;
   notas?: string;
   creadaAt: string;
@@ -184,6 +185,7 @@ export interface Venta {
   subtotal?: number;
   descuento?: number;
   propina?: number;
+  valorDomicilio?: number;
   total: number;
   notas?: string;
   ordenId?: string;
@@ -302,6 +304,20 @@ export interface MetricasCaja {
   efectivoEnCaja: number;
   totalPropinas: number;
   totalMovimientos: number;
+}
+
+export interface InformeDomicilios {
+  resumen: { cantidad: number; total: number; efectivo: number; transferencia: number };
+  porDia: { fecha: string; cantidad: number; total: number }[];
+  domicilios: {
+    _id: string;
+    codigo: string;
+    fechaHora: string;
+    cliente: string;
+    metodoPago: MetodoPago;
+    valorDomicilio: number;
+    total: number;
+  }[];
 }
 
 export interface CloudSyncState {

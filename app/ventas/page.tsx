@@ -660,6 +660,15 @@ export default function RegistroVentas() {
               </div>
             </div>
 
+            {ventaSeleccionada.valorDomicilio ? (
+              <div className="pt-3 border-t border-zinc-800 flex justify-between text-xs text-zinc-300">
+                <span>Domicilio</span>
+                <span className="tabular-nums">
+                  {formatearMoneda(ventaSeleccionada.valorDomicilio)}
+                </span>
+              </div>
+            ) : null}
+
             {/* Total General */}
             <div className="pt-3 border-t border-zinc-800 flex justify-between items-center">
               <span className="text-sm font-medium text-zinc-300">Total Venta</span>

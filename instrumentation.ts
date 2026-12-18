@@ -1,6 +1,9 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
+  // Render corre en UTC: sin esto "Hoy" cambiaría de día a las 7 p. m. en Colombia
+  if (process.env.RENDER) process.env.TZ ||= "America/Bogota";
+
   try {
     const {
       isR2Configured,
