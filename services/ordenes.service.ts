@@ -1,10 +1,13 @@
 import { leerDbCompartida, readDb, writeDb, generateId, generateOrderCode } from "@/lib/localdb";
+import { versionItems } from "@/lib/pedidos";
 import { normalizarValorDomicilio } from "@/lib/domicilio";
 import { ventasService } from "@/services/ventas.service";
 import {
   AcompananteSeleccionado,
+  DbSchema,
   EstadoCocinaItem,
   ItemOrden,
+  ItemVenta,
   MetodoPago,
   OrdenMesa,
   PagoParcial,
@@ -19,6 +22,36 @@ export interface NuevoItemOrdenInput {
   cantidad: number;
   acompanantes?: AcompananteSeleccionado[];
   notas?: string;
+}
+
+/** Ítem enviado al modificar un pedido: con itemId ya existía; sin él, es nuevo. */
+export interface ItemPedidoEditado extends NuevoItemOrdenInput {
+  itemId?: string;
+}
+
+function crearItem(
+  db: DbSchema,
+  input: NuevoItemOrdenInput,
+  ronda: number,
+  ahora: string
+): ItemOrden {
+  const prod = db.productos.find((p) => p._id === input.idProducto);
+  const cantidad = Math.max(1, Math.floor(Number(input.cantidad) || 1));
+  const precio = prod ? Number(prod.precio) : Number(input.precioUnitario) || 0;
+  return {
+    itemId: generateId(),
+    idProducto: input.idProducto,
+    nombre: prod?.nombre || input.nombre?.trim() || "Producto",
+    precioUnitario: precio,
+    cantidad,
+    subtotal: precio * cantidad,
+    acompanantes: Array.isArray(input.acompanantes) ? input.acompanantes : [],
+    notas: input.notas?.trim() || undefined,
+    areaPreparacion: prod?.areaPreparacion || "cocina",
+    estadoCocina: "pendiente",
+    ronda,
+    enviadoCocinaAt: ahora,
+  };
 }
 
 function recalcularTotales(orden: OrdenMesa): OrdenMesa {
@@ -67,31 +100,11 @@ export const ordenesService = {
     const db = readDb();
     const ahora = new Date().toISOString();
 
-    const itemsProcesados: ItemOrden[] = datos.items.map((input) => {
-      const prod = db.productos.find((p) => p._id === input.idProducto);
-      const cantidad = Math.max(1, Math.floor(Number(input.cantidad) || 1));
-      const precio = prod ? Number(prod.precio) : Number(input.precioUnitario) || 0;
-      const nombre = prod?.nombre || input.nombre?.trim() || "Producto";
-
-      return {
-        itemId: generateId(),
-        idProducto: input.idProducto,
-        nombre,
-        precioUnitario: precio,
-        cantidad,
-        subtotal: precio * cantidad,
-        acompanantes: Array.isArray(input.acompanantes) ? input.acompanantes : [],
-        notas: input.notas?.trim() || undefined,
-        areaPreparacion: prod?.areaPreparacion || "cocina",
-        estadoCocina: "pendiente",
-        ronda: 1,
-        enviadoCocinaAt: ahora,
-      };
-    });
+    const itemsProcesados = datos.items.map((input) => crearItem(db, input, 1, ahora));
 
     const nuevaOrden = recalcularTotales({
       _id: generateId(),
-      codigo: generateOrderCode((db.ordenes || []).length),
+      codigo: generateOrderCode(db.ordenes || []),
       tipoServicio: datos.tipoServicio,
       meseroId: datos.meseroId,
       meseroNombre: datos.meseroNombre,
@@ -131,27 +144,7 @@ export const ordenesService = {
     const ahora = new Date().toISOString();
     const nuevaRonda = (orden.rondaActual || 0) + 1;
 
-    const nuevosItems: ItemOrden[] = itemsInput.map((input) => {
-      const prod = db.productos.find((p) => p._id === input.idProducto);
-      const cantidad = Math.max(1, Math.floor(Number(input.cantidad) || 1));
-      const precio = prod ? Number(prod.precio) : Number(input.precioUnitario) || 0;
-      const nombre = prod?.nombre || input.nombre?.trim() || "Producto";
-
-      return {
-        itemId: generateId(),
-        idProducto: input.idProducto,
-        nombre,
-        precioUnitario: precio,
-        cantidad,
-        subtotal: precio * cantidad,
-        acompanantes: Array.isArray(input.acompanantes) ? input.acompanantes : [],
-        notas: input.notas?.trim() || undefined,
-        areaPreparacion: prod?.areaPreparacion || "cocina",
-        estadoCocina: "pendiente",
-        ronda: nuevaRonda,
-        enviadoCocinaAt: ahora,
-      };
-    });
+    const nuevosItems = itemsInput.map((input) => crearItem(db, input, nuevaRonda, ahora));
 
     const actualizada = recalcularTotales({
       ...orden,
@@ -163,6 +156,132 @@ export const ordenesService = {
     db.ordenes![idx] = actualizada;
     writeDb(db);
     return { orden: actualizada, nuevosItems };
+  },
+
+  /**
+   * Modifica un pedido para llevar o domicilio que aún no se cobra: recibe cómo debe quedar.
+   * `cambios` trae solo lo que Cocina debe saber (lo agregado, lo quitado y las notas nuevas).
+   */
+  editarPedido(
+    ordenId: string,
+    datos: {
+      tipoServicio: Exclude<TipoServicio, "mesa">;
+      cliente?: string;
+      notas?: string;
+      valorDomicilio?: number;
+      items: ItemPedidoEditado[];
+      /** Productos que tenía el pedido al abrirlo, para no pisar cambios de otro equipo. */
+      version: string;
+    }
+  ): { orden: OrdenMesa; cambios: ItemVenta[] } {
+    const db = readDb();
+    const idx = (db.ordenes || []).findIndex((o) => o._id === ordenId);
+    if (idx === -1) throw new Error("Pedido no encontrado.");
+
+    const orden = db.ordenes![idx];
+    if (orden.tipoServicio !== "llevar" && orden.tipoServicio !== "domicilio") {
+      throw new Error("Solo se pueden modificar así los pedidos para llevar o a domicilio.");
+    }
+    if (orden.estado === "pagada") throw new Error("Este pedido ya fue cobrado.");
+    if (orden.estado === "cancelada") throw new Error("Este pedido está cancelado.");
+    if (!Array.isArray(datos.items) || datos.items.length === 0) {
+      throw new Error("El pedido debe tener al menos un producto.");
+    }
+    if (datos.version !== versionItems(orden.items)) {
+      throw new Error(
+        "Alguien más modificó este pedido. Cancela la edición y ábrelo de nuevo para ver los cambios."
+      );
+    }
+
+    const ahora = new Date().toISOString();
+    const ronda = (orden.rondaActual || 0) + 1;
+    const cambios: ItemVenta[] = [];
+    const anotar = (accion: string, item: ItemOrden, cantidad: number) =>
+      cambios.push({
+        idProducto: item.idProducto,
+        nombre: `${accion}: ${item.nombre}`,
+        precioUnitario: item.precioUnitario,
+        cantidad,
+        subtotal: item.precioUnitario * cantidad,
+        acompanantes: item.acompanantes,
+        notas: item.notas,
+      });
+
+    const editados = new Map(datos.items.filter((i) => i.itemId).map((i) => [i.itemId, i]));
+    const nuevos: ItemOrden[] = [];
+    const existentes = orden.items.map((item): ItemOrden => {
+      if (item.estadoCocina === "cancelado") return item;
+      const editado = editados.get(item.itemId);
+      if (!editado) {
+        anotar("QUITAR", item, item.cantidad);
+        return { ...item, estadoCocina: "cancelado" };
+      }
+
+      const notas = editado.notas?.trim() || undefined;
+      const pedida = Math.max(1, Math.floor(Number(editado.cantidad) || 1));
+      const diferencia = pedida - item.cantidad;
+      // Si Cocina ya lo está preparando, las unidades de más entran como producto nuevo
+      const separar = diferencia > 0 && item.estadoCocina !== "pendiente";
+      const cantidad = separar ? item.cantidad : pedida;
+      const resultado = { ...item, notas, cantidad, subtotal: item.precioUnitario * cantidad };
+
+      if (notas !== item.notas) anotar("CAMBIO DE NOTA", resultado, Math.min(pedida, item.cantidad));
+      if (diferencia < 0) anotar("QUITAR", resultado, -diferencia);
+      if (diferencia > 0) anotar("AGREGAR", resultado, diferencia);
+      if (separar) {
+        nuevos.push({
+          ...resultado,
+          itemId: generateId(),
+          cantidad: diferencia,
+          subtotal: item.precioUnitario * diferencia,
+          estadoCocina: "pendiente",
+          ronda,
+          enviadoCocinaAt: ahora,
+          listoAt: undefined,
+        });
+      }
+      return resultado;
+    });
+
+    for (const input of datos.items) {
+      if (input.itemId) continue;
+      const item = crearItem(db, input, ronda, ahora);
+      nuevos.push(item);
+      anotar("AGREGAR", item, item.cantidad);
+    }
+
+    const actualizada = recalcularTotales({
+      ...orden,
+      tipoServicio: datos.tipoServicio,
+      cliente: datos.cliente?.trim() || orden.cliente,
+      notas: datos.notas?.trim() || undefined,
+      valorDomicilio: datos.valorDomicilio,
+      items: [...existentes, ...nuevos],
+      rondaActual: nuevos.length > 0 ? ronda : orden.rondaActual,
+      actualizadaAt: ahora,
+    });
+    db.ordenes![idx] = actualizada;
+    writeDb(db);
+    return { orden: actualizada, cambios };
+  },
+
+  /** Cancela un pedido para llevar o domicilio sin cobrar. No genera venta ni toca Caja. */
+  cancelarPedido(ordenId: string): OrdenMesa {
+    const db = readDb();
+    const idx = (db.ordenes || []).findIndex((o) => o._id === ordenId);
+    if (idx === -1) throw new Error("Pedido no encontrado.");
+
+    const orden = db.ordenes![idx];
+    if (orden.tipoServicio !== "llevar" && orden.tipoServicio !== "domicilio") {
+      throw new Error("Solo se pueden cancelar así los pedidos para llevar o a domicilio.");
+    }
+    if (orden.estado === "pagada") throw new Error("Este pedido ya fue cobrado.");
+    if (orden.estado === "cancelada") throw new Error("Este pedido ya estaba cancelado.");
+
+    const ahora = new Date().toISOString();
+    db.ordenes![idx] = { ...orden, estado: "cancelada", cerradaAt: ahora, actualizadaAt: ahora };
+    writeDb(db);
+    return db.ordenes![idx];
   },
 
   actualizarItem(
@@ -296,13 +415,6 @@ export const ordenesService = {
     );
     const totalFinal = Math.max(0, subtotal - descuento + propina + valorDomicilio);
 
-    if (datos.metodoPago === "mixto") {
-      const sumaPagos = (datos.pagos || []).reduce((s, p) => s + (Number(p.monto) || 0), 0);
-      if (sumaPagos + 0.01 < totalFinal) {
-        throw new Error("La suma de los pagos parciales es menor al total a pagar.");
-      }
-    }
-
     const venta = ventasService.crear({
       cliente: datos.cliente?.trim() || orden.cliente || (orden.mesaNombre ? `Mesa ${orden.mesaNombre}` : "Consumidor Final"),
       metodoPago: datos.metodoPago,
@@ -318,6 +430,7 @@ export const ordenesService = {
       meseroNombre: orden.meseroNombre,
       cajeroNombre: datos.cajeroNombre,
       comensales: orden.comensales,
+      respetarPrecios: true,
       items: itemsActivos.map((i) => ({
         idProducto: i.idProducto,
         nombre: i.nombre,

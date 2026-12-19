@@ -180,7 +180,7 @@ export const mesasService = {
 
     const nuevaOrden: OrdenMesa = {
       _id: generateId(),
-      codigo: generateOrderCode((db.ordenes || []).length),
+      codigo: generateOrderCode(db.ordenes || []),
       tipoServicio: "mesa",
       mesaId: mesa._id,
       mesaNombre: mesa.nombre,

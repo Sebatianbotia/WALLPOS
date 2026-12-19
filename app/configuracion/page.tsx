@@ -17,7 +17,7 @@ import {
   obtenerPuertoSerialAutorizado,
   seleccionarImpresoraSerial,
 } from "@/lib/escposSerial";
-import RawBtPanel from "@/components/RawBtPanel";
+import BluetoothDirectoPanel from "@/components/BluetoothDirectoPanel";
 
 interface ResumenRespaldo {
   productos: number;
@@ -1146,12 +1146,12 @@ export default function PaginaConfiguracion() {
               </div>
             </section>
 
-            {/* Tablet Android con RawBT (preferencia de este equipo) */}
+            {/* Tablet con impresora Bluetooth (preferencia de este equipo) */}
             <section className="py-6 border-b border-zinc-800/70 space-y-3">
               <span className="text-sm font-medium text-zinc-100 block">
-                Tablet Android con RawBT
+                Tablet con impresora Bluetooth
               </span>
-              <RawBtPanel />
+              <BluetoothDirectoPanel />
             </section>
 
             {/* Modo de impresión en Caja (sin diálogo tras la 1ª vez) */}

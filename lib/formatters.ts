@@ -80,6 +80,11 @@ export function obtenerInfoMetodoPago(metodo: string): { label: string; colorCla
         label: "Transferencia",
         colorClass: "bg-purple-500/10 text-purple-400 border-purple-500/20",
       };
+    case "mixto":
+      return {
+        label: "Mixto",
+        colorClass: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+      };
     case "nequi_daviplata":
       return {
         label: "Nequi / Daviplata",

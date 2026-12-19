@@ -62,6 +62,7 @@ export async function GET(request: Request) {
           valorDomicilio: (ventaVinculada || o).valorDomicilio ?? 0,
           total: ventaVinculada?.total ?? o.total,
           metodoPago: ventaVinculada?.metodoPago,
+          pagos: ventaVinculada?.pagos,
           meseroNombre: o.meseroNombre,
           cajeroNombre: ventaVinculada?.cajeroNombre,
         };
@@ -106,6 +107,7 @@ export async function GET(request: Request) {
             valorDomicilio: v.valorDomicilio ?? 0,
             total: v.total,
             metodoPago: v.metodoPago,
+            pagos: v.pagos,
             meseroNombre: v.meseroNombre,
             cajeroNombre: v.cajeroNombre,
           });

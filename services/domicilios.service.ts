@@ -50,6 +50,7 @@ export const domiciliosService = {
         total: sumar(domicilios),
         efectivo: sumar(domicilios.filter((d) => d.metodoPago === "efectivo")),
         transferencia: sumar(domicilios.filter((d) => d.metodoPago === "transferencia")),
+        mixto: sumar(domicilios.filter((d) => d.metodoPago === "mixto")),
       },
       porDia: [...dias.values()],
       domicilios,

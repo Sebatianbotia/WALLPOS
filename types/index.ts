@@ -307,7 +307,7 @@ export interface MetricasCaja {
 }
 
 export interface InformeDomicilios {
-  resumen: { cantidad: number; total: number; efectivo: number; transferencia: number };
+  resumen: { cantidad: number; total: number; efectivo: number; transferencia: number; mixto: number };
   porDia: { fecha: string; cantidad: number; total: number }[];
   domicilios: {
     _id: string;

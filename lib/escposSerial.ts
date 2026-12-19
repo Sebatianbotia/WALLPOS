@@ -4,6 +4,7 @@ import { formatearFechaHora, formatearMoneda } from "./formatters";
 interface SerialPortLike {
   open(options: { baudRate: number }): Promise<void>;
   close(): Promise<void>;
+  forget?(): Promise<void>;
   readable: unknown;
   writable: WritableStream<Uint8Array> | null;
 }
@@ -42,6 +43,10 @@ export async function seleccionarImpresoraSerial(): Promise<boolean> {
   if (!api) return false;
   try {
     const port = await api.requestPort();
+    // Se imprime en el único puerto autorizado: al cambiar de impresora hay que olvidar la anterior
+    for (const otro of await api.getPorts()) {
+      if (otro !== port) await otro.forget?.().catch(() => {});
+    }
     return Boolean(port);
   } catch {
     return false;
@@ -316,7 +321,8 @@ const LIMITE_ESCRITURA_MS = 30_000;
 
 export async function imprimirEscPosSerial(
   bytes: Uint8Array,
-  baudRate = 9600
+  baudRate = 9600,
+  { bluetooth = false }: { bluetooth?: boolean } = {}
 ): Promise<{ ok: boolean; needsPairing?: boolean; incierto?: boolean; error?: string }> {
   const port = await obtenerPuertoSerialAutorizado();
   if (!port) {
@@ -326,18 +332,31 @@ export async function imprimirEscPosSerial(
   const sinConexion = "No hay conexión con la impresora. Revisa que esté encendida.";
   let openedHere = false;
   let trabada = false;
+  let enviando = false;
   let temporizador: ReturnType<typeof setTimeout> | undefined;
   try {
     if (!port.writable) {
-      await port.open({ baudRate });
+      try {
+        await port.open({ baudRate });
+      } catch (err) {
+        if (!bluetooth) throw err;
+        // Una impresora de batería puede estar dormida y despertar con el primer intento
+        await new Promise((r) => setTimeout(r, 1_500));
+        await port.open({ baudRate });
+      }
       openedHere = true;
     }
     if (!port.writable) return { ok: false, error: sinConexion };
     const writer = port.writable.getWriter();
+    enviando = true;
     try {
       // Sin papel o con la tapa abierta la impresora puede frenar el envío indefinidamente
       const enviado = await Promise.race([
-        writer.write(bytes).then(() => true),
+        // Cerrar el envío espera a que todo salga; desconectar antes cortaría la comanda
+        writer
+          .write(bytes)
+          .then(() => writer.close())
+          .then(() => true),
         new Promise<false>((resolve) => {
           temporizador = setTimeout(() => resolve(false), LIMITE_ESCRITURA_MS);
         }),
@@ -354,9 +373,17 @@ export async function imprimirEscPosSerial(
     } finally {
       writer.releaseLock();
     }
+    if (bluetooth) await new Promise((r) => setTimeout(r, 500));
     return { ok: true };
   } catch (err) {
     console.warn("Error al imprimir vía Web Serial ESC/POS:", err);
+    if (enviando) {
+      return {
+        ok: false,
+        incierto: true,
+        error: "Se cortó la conexión con la impresora. Revisa si salió el papel.",
+      };
+    }
     return { ok: false, error: sinConexion };
   } finally {
     clearTimeout(temporizador);

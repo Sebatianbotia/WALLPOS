@@ -185,7 +185,7 @@ test("Impresión desde la cola: configuración vigente, copias, de a uno y error
     open: async () => {
       if (!abre) throw new Error("apagada");
       puerto.writable = {
-        getWriter: () => ({ write: async (b: Uint8Array) => recibido.push(b), releaseLock() {} }),
+        getWriter: () => ({ write: async (b: Uint8Array) => recibido.push(b), close: async () => {}, releaseLock() {} }),
       };
     },
     close: async () => {

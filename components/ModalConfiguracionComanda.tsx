@@ -20,7 +20,7 @@ import {
   imprimirComanda,
   generarVentaPrueba,
 } from "@/lib/impresionComanda";
-import RawBtPanel from "@/components/RawBtPanel";
+import BluetoothDirectoPanel from "@/components/BluetoothDirectoPanel";
 
 interface Props {
   abierto: boolean;
@@ -217,12 +217,12 @@ export default function ModalConfiguracionComanda({ abierto, onCerrar, onGuardad
                 )}
               </div>
 
-              {/* TABLET ANDROID CON RAWBT */}
+              {/* TABLET CON IMPRESORA BLUETOOTH */}
               <div className="space-y-2">
                 <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider block">
-                  Tablet Android con RawBT
+                  Tablet con impresora Bluetooth
                 </span>
-                <RawBtPanel />
+                <BluetoothDirectoPanel />
               </div>
 
               {/* ANCHO DEL PAPEL */}

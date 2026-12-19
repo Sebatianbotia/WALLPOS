@@ -18,7 +18,9 @@ import {
 } from "lucide-react";
 import { Producto, MetodoPago, Venta, GrupoAcompanante, AcompananteSeleccionado, ConfiguracionComanda, CategoriaProducto, TipoServicio, ReglaDescuento } from "@/types";
 import { esDescuentoVigenteHoy, calcularMontoDescuento } from "@/lib/descuentos";
-import { formatearMoneda, formatearFechaHora } from "@/lib/formatters";
+import { repartirPagoMixto } from "@/lib/pagos";
+import { versionItems } from "@/lib/pedidos";
+import { formatearMoneda, formatearFechaHora, obtenerInfoMetodoPago } from "@/lib/formatters";
 import {
   CONFIG_COMANDA_DEFECTO,
   obtenerConfiguracionComanda,
@@ -26,12 +28,16 @@ import {
   encolarImpresionComandaVenta,
 } from "@/lib/impresionComanda";
 import ModalConfiguracionComanda from "@/components/ModalConfiguracionComanda";
-import PedidosParaLlevarPanel from "@/components/PedidosParaLlevarPanel";
+import { Paginacion, SelectorCategoria, usePaginacion } from "@/components/CatalogoControles";
+import PagoMixtoInputs from "@/components/PagoMixtoInputs";
+import PedidosParaLlevarPanel, { PedidoLlevarResumen } from "@/components/PedidosParaLlevarPanel";
 import { useAuth } from "@/components/AuthProvider";
 import { hasPermission } from "@/lib/roles";
 
 interface ItemCarrito {
   itemKey: string;
+  /** Presente si el producto ya estaba en el pedido que se está modificando. */
+  itemId?: string;
   producto: Producto;
   cantidad: number;
   acompanantes?: AcompananteSeleccionado[];
@@ -91,6 +97,10 @@ export default function PuntoDeVenta() {
   const valorDomicilio = tipoServicio === "domicilio" ? valorDomicilioInput : 0;
   const [cliente, setCliente] = useState("");
   const [metodoPago, setMetodoPago] = useState<MetodoPago>("efectivo");
+  const [efectivoMixto, setEfectivoMixto] = useState<number>(0);
+  const [editando, setEditando] = useState<{ id: string; codigo: string; version: string } | null>(
+    null
+  );
   const [notas, setNotas] = useState("");
   const [procesandoVenta, setProcesandoVenta] = useState(false);
   const [ordenMovilAbierta, setOrdenMovilAbierta] = useState(false);
@@ -170,6 +180,7 @@ export default function PuntoDeVenta() {
       return p.nombre.toLowerCase().includes(q);
     });
   }, [productos, categoriaActiva, busqueda]);
+  const paginacion = usePaginacion(productosFiltrados, `${categoriaActiva}|${busqueda}`);
 
   // Click en un producto del catálogo
   function clickProducto(prod: Producto) {
@@ -262,6 +273,9 @@ export default function PuntoDeVenta() {
   // Vaciar carrito
   function vaciarCarrito() {
     setCarrito([]);
+    setEditando(null);
+    setMetodoPago("efectivo");
+    setEfectivoMixto(0);
     setCliente("");
     setNotas("");
     setValorDomicilioInput(0);
@@ -284,16 +298,112 @@ export default function PuntoDeVenta() {
     return carrito.reduce((sum, item) => sum + item.cantidad, 0);
   }, [carrito]);
 
+  // Cargar en el ticket un pedido sin cobrar para modificarlo
+  function editarPedido(p: PedidoLlevarResumen) {
+    if (carrito.length > 0 && !confirm("Se vaciará el ticket que estás armando. ¿Continuar?")) return;
+    vaciarCarrito();
+    const usadas = new Set<string>();
+    setCarrito(
+      p.items.map((it) => {
+        const base = generarItemKey(it.idProducto, it.acompanantes);
+        const itemKey = usadas.has(base) ? `${base}-${it.itemId}` : base;
+        usadas.add(itemKey);
+        const enMenu = productos.find((x) => x._id === it.idProducto);
+        return {
+          itemKey,
+          itemId: it.itemId,
+          // Lo ya pedido conserva su precio aunque el menú haya cambiado
+          producto: {
+            ...(enMenu || { _id: it.idProducto, createdAt: "" }),
+            nombre: it.nombre,
+            precio: it.precioUnitario,
+          } as Producto,
+          cantidad: it.cantidad,
+          acompanantes: it.acompanantes,
+          notas: it.notas,
+        };
+      })
+    );
+    setTipoServicio(p.tipoServicio);
+    setValorDomicilioInput(p.valorDomicilio || 0);
+    setCliente(p.cliente);
+    setNotas(p.notas || "");
+    setEditando({ id: p.ordenId, codigo: p.codigoOrden, version: versionItems(p.items) });
+    setVistaParaLlevar("tomar");
+    setOrdenMovilAbierta(true);
+  }
+
+  async function guardarEdicion() {
+    if (!editando || carrito.length === 0 || procesandoVenta) return;
+    setProcesandoVenta(true);
+    try {
+      const res = await fetch(`/api/ordenes/${editando.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tipoServicio,
+          cliente: cliente.trim(),
+          notas: notas.trim(),
+          valorDomicilio,
+          version: editando.version,
+          items: carrito.map((item) => ({
+            itemId: item.itemId,
+            idProducto: item.producto._id,
+            nombre: item.producto.nombre,
+            precioUnitario: item.producto.precio,
+            cantidad: item.cantidad,
+            acompanantes: item.acompanantes || [],
+            notas: item.notas?.trim() || undefined,
+          })),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "No se pudo modificar el pedido.");
+
+      vaciarCarrito();
+      setOrdenMovilAbierta(false);
+      setVistaParaLlevar("pedidos");
+
+      if (configComanda.activada && data.cambios.length > 0) {
+        const comanda: Venta = {
+          _id: data.orden._id,
+          codigo: `${data.orden.codigo} · MODIFICADO`,
+          fechaHora: data.orden.actualizadaAt,
+          cliente: data.orden.cliente,
+          metodoPago: "efectivo",
+          items: data.cambios,
+          total: data.orden.total,
+          notas: data.orden.notas,
+        };
+        const config = { ...configComanda, incluirPrecios: false };
+        if (user?.rol && user.rol !== (configComanda.rolImpresionComanda || "cajero")) {
+          if (!(await encolarImpresionComandaVenta(comanda, config, user.nombre || "Usuario"))) {
+            alert("El pedido se modificó, pero el cambio no se pudo enviar a imprimir. Avisa a Cocina.");
+          }
+        } else {
+          await imprimirComanda(comanda, config);
+        }
+      }
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "No se pudo modificar el pedido.");
+    } finally {
+      setProcesandoVenta(false);
+    }
+  }
+
   // Registrar venta directa (y enviar a cocina)
   async function registrarVenta() {
     if (carrito.length === 0 || procesandoVenta) return;
 
     setProcesandoVenta(true);
     try {
+      const pagos =
+        metodoPago === "mixto" ? repartirPagoMixto(totalVenta, efectivoMixto) : undefined;
       const payload = {
         tipoServicio,
         cliente: cliente.trim() || (tipoServicio === "domicilio" ? "Domicilio" : "Para Llevar"),
         metodoPago,
+        pagos,
         descuento,
         valorDomicilio,
         notas: notas.trim(),
@@ -355,6 +465,7 @@ export default function PuntoDeVenta() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             metodoPago,
+            pagos,
             descuento,
             propina: 0,
             valorDomicilio,
@@ -501,46 +612,24 @@ export default function PuntoDeVenta() {
 
       {vistaParaLlevar === "pedidos" && puedeCobrar ? (
         <div className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 md:px-8">
-          <PedidosParaLlevarPanel onPendientesChange={setPendientesParaLlevar} />
+          <PedidosParaLlevarPanel onEditar={editarPedido} onPendientesChange={setPendientesParaLlevar} />
         </div>
       ) : (
       /* Main Layout: Lista de Productos a la izquierda, Panel Ticket a la derecha (Sin cards) */
       <div className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 pb-36 md:pb-24 md:px-8 lg:pb-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* PANEL IZQUIERDO: CATÁLOGO DE PRODUCTOS (7 cols) */}
         <section className="lg:col-span-7 min-w-0 flex flex-col gap-4">
-          {/* Categorías */}
+          {/* Categoría y búsqueda */}
+          <div className="flex flex-col sm:flex-row gap-2">
           {categorias.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setCategoriaActiva("todas")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border whitespace-nowrap ${
-                  categoriaActiva === "todas"
-                    ? "bg-zinc-100 border-zinc-100 text-zinc-950"
-                    : "bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                Todas
-              </button>
-              {categorias.map((c) => (
-                <button
-                  key={c._id}
-                  type="button"
-                  onClick={() => setCategoriaActiva(c._id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border whitespace-nowrap ${
-                    categoriaActiva === c._id
-                      ? "bg-zinc-100 border-zinc-100 text-zinc-950"
-                      : "bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  {c.nombre}
-                </button>
-              ))}
-            </div>
+            <SelectorCategoria
+              categorias={categorias}
+              valor={categoriaActiva}
+              onChange={setCategoriaActiva}
+            />
           )}
 
-          {/* Barra de búsqueda */}
-          <div className="relative">
+          <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500" />
             <input
               type="text"
@@ -557,6 +646,7 @@ export default function PuntoDeVenta() {
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
+          </div>
           </div>
 
           {/* Tarjetas Cuadradas de Productos */}
@@ -589,7 +679,7 @@ export default function PuntoDeVenta() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-3">
-              {productosFiltrados.map((prod) => {
+              {paginacion.visibles.map((prod) => {
                 const agotado = prod.disponible === false;
                 const tieneAcomp =
                   Array.isArray(prod.gruposAcompanantes) && prod.gruposAcompanantes.length > 0;
@@ -639,6 +729,7 @@ export default function PuntoDeVenta() {
               })}
             </div>
           )}
+          {!cargando && <Paginacion {...paginacion} />}
         </section>
 
         {/* PANEL DERECHO: TICKET DE VENTA (5 cols en desktop, desplegable hacia arriba en móvil y tablet) */}
@@ -656,7 +747,11 @@ export default function PuntoDeVenta() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold text-zinc-100">
-                  {tipoServicio === "domicilio" ? "Domicilio" : "Para Llevar"}
+                  {editando
+                    ? `Modificando ${editando.codigo}`
+                    : tipoServicio === "domicilio"
+                      ? "Domicilio"
+                      : "Para Llevar"}
                 </span>
                 {cantidadTotalItems > 0 && (
                   <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[11px] font-semibold">
@@ -696,20 +791,22 @@ export default function PuntoDeVenta() {
           {/* Encabezado Ticket */}
           <div className="flex items-center justify-between pb-4">
             <div>
-              <h2 className="text-base font-semibold text-zinc-100">Ticket de Venta</h2>
+              <h2 className="text-base font-semibold text-zinc-100">
+                {editando ? `Modificando ${editando.codigo}` : "Ticket de Venta"}
+              </h2>
               <p className="text-[11px] text-zinc-500 mt-0.5">
                 {cantidadTotalItems === 0
                   ? "Agrega productos desde la lista"
                   : `${cantidadTotalItems} artículo(s) en la orden`}
               </p>
             </div>
-            {carrito.length > 0 && (
+            {(carrito.length > 0 || editando) && (
               <button
                 type="button"
                 onClick={vaciarCarrito}
                 className="text-xs text-zinc-400 hover:text-red-400 transition-colors"
               >
-                Vaciar
+                {editando ? "Cancelar edición" : "Vaciar"}
               </button>
             )}
           </div>
@@ -881,14 +978,16 @@ export default function PuntoDeVenta() {
               </div>
             </div>
 
-            <div>
-              <label className="text-[11px] font-medium text-zinc-400 mb-1.5 block">
+            {!editando && (
+            <div className="space-y-2">
+              <label className="text-[11px] font-medium text-zinc-400 block">
                 Método de Pago
               </label>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className={`grid gap-1.5 ${puedeCobrar ? "grid-cols-3" : "grid-cols-2"}`}>
                 {[
                   { id: "efectivo", label: "Efectivo" },
-                  { id: "transferencia", label: "Transferencia" },
+                  { id: "transferencia", label: puedeCobrar ? "Transfer." : "Transferencia" },
+                  ...(puedeCobrar ? [{ id: "mixto", label: "Mixto" }] : []),
                 ].map((m) => {
                   const isSelected = metodoPago === m.id;
                   return (
@@ -907,12 +1006,20 @@ export default function PuntoDeVenta() {
                   );
                 })}
               </div>
+              {metodoPago === "mixto" && (
+                <PagoMixtoInputs
+                  total={totalVenta}
+                  efectivo={efectivoMixto}
+                  onEfectivoChange={setEfectivoMixto}
+                />
+              )}
             </div>
+            )}
           </div>
 
           {/* Totales y Botón de Venta */}
           <div className="pt-4 space-y-3">
-            {puedeCobrar && (
+            {puedeCobrar && !editando && (
               <div className="space-y-2.5">
                 {descuentosHoy.length > 0 && (
                   <div className="space-y-1.5">
@@ -1018,7 +1125,9 @@ export default function PuntoDeVenta() {
               </div>
             )}
             <div className="flex items-baseline justify-between">
-              <span className="text-xs text-zinc-400">Total a Pagar</span>
+              <span className="text-xs text-zinc-400">
+                {editando ? "Nuevo total" : "Total a Pagar"}
+              </span>
               <span className="text-2xl font-semibold tabular-nums text-emerald-400">
                 {formatearMoneda(totalVenta)}
               </span>
@@ -1027,7 +1136,7 @@ export default function PuntoDeVenta() {
             <button
               type="button"
               disabled={carrito.length === 0 || procesandoVenta}
-              onClick={registrarVenta}
+              onClick={editando ? guardarEdicion : registrarVenta}
               className={`w-full h-10 px-4 rounded-lg font-medium text-xs flex items-center justify-center gap-2 transition-colors ${
                 carrito.length === 0 || procesandoVenta
                   ? "bg-zinc-900 text-zinc-600 cursor-not-allowed border border-zinc-800"
@@ -1040,7 +1149,13 @@ export default function PuntoDeVenta() {
                   <span>Procesando...</span>
                 </>
               ) : (
-                <span>{puedeCobrar ? "Cobrar e Imprimir Comanda" : "Imprimir Comanda"}</span>
+                <span>
+                  {editando
+                    ? "Guardar cambios"
+                    : puedeCobrar
+                      ? "Cobrar e Imprimir Comanda"
+                      : "Imprimir Comanda"}
+                </span>
               )}
             </button>
           </div>
@@ -1334,6 +1449,12 @@ export default function PuntoDeVenta() {
                 <span>Método de pago</span>
                 <span className="capitalize text-zinc-200">{ventaRealizada.metodoPago}</span>
               </div>
+              {ventaRealizada.pagos?.map((p) => (
+                <div key={p.metodoPago} className="flex justify-between text-zinc-400">
+                  <span>{obtenerInfoMetodoPago(p.metodoPago).label}</span>
+                  <span className="tabular-nums text-zinc-200">{formatearMoneda(p.monto)}</span>
+                </div>
+              ))}
 
               <div className="pt-2.5 border-t border-zinc-800/80 space-y-1.5 max-h-36 overflow-y-auto">
                 {ventaRealizada.items?.map((it, idx) => (

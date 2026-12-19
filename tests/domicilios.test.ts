@@ -121,6 +121,7 @@ test("El informe separa por día y método, y descuenta las ventas anuladas", ()
     total: 8000,
     efectivo: 5000,
     transferencia: 3000,
+    mixto: 0,
   });
   assert.equal(domiciliosService.generarInforme({ periodo: "ayer" }).resumen.total, 4000);
 

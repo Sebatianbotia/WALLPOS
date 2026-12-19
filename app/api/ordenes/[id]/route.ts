@@ -20,3 +20,51 @@ export async function GET(
     return NextResponse.json({ error: "Error al obtener la orden." }, { status: 500 });
   }
 }
+
+/** PUT /api/ordenes/:id → Modifica un pedido para llevar o domicilio antes de cobrarlo. */
+export async function PUT(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAuth("tomar_pedidos");
+  if (auth.errorResponse) return auth.errorResponse;
+
+  try {
+    const { id } = await params;
+    const body = await request.json();
+    return NextResponse.json(
+      ordenesService.editarPedido(id, {
+        tipoServicio: body?.tipoServicio === "domicilio" ? "domicilio" : "llevar",
+        cliente: body?.cliente,
+        notas: body?.notas,
+        valorDomicilio: body?.valorDomicilio,
+        items: body?.items,
+        version: body?.version,
+      })
+    );
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Error al modificar el pedido." },
+      { status: 400 }
+    );
+  }
+}
+
+/** DELETE /api/ordenes/:id → Cancela un pedido para llevar o domicilio sin cobrar. */
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAuth("cobrar_orden");
+  if (auth.errorResponse) return auth.errorResponse;
+
+  try {
+    const { id } = await params;
+    return NextResponse.json(ordenesService.cancelarPedido(id));
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Error al cancelar el pedido." },
+      { status: 400 }
+    );
+  }
+}

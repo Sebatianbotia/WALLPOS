@@ -677,6 +677,15 @@ export default function RegistroVentas() {
               </span>
             </div>
 
+            <div className="text-xs space-y-1">
+              {ventaSeleccionada.pagos?.map((p) => (
+                <div key={p.metodoPago} className="flex justify-between text-zinc-400">
+                  <span>{obtenerInfoMetodoPago(p.metodoPago).label}</span>
+                  <span className="tabular-nums text-zinc-200">{formatearMoneda(p.monto)}</span>
+                </div>
+              ))}
+            </div>
+
             <div className="flex items-center justify-between gap-2 pt-1">
               <div className="flex flex-wrap items-center gap-2">
                 <button

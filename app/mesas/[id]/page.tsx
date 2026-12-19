@@ -42,6 +42,7 @@ import {
   imprimirCuenta,
   imprimirFacturaVenta,
 } from "@/lib/impresionComanda";
+import { Paginacion, SelectorCategoria, usePaginacion } from "@/components/CatalogoControles";
 import { useAuth } from "@/components/AuthProvider";
 import { hasPermission } from "@/lib/roles";
 
@@ -198,6 +199,7 @@ export default function MesaDetallePage({
       return true;
     });
   }, [productos, categoriaActiva, busqueda]);
+  const paginacion = usePaginacion(productosFiltrados, `${categoriaActiva}|${busqueda}`);
 
   function clickProducto(prod: Producto) {
     if (prod.disponible === false) return;
@@ -540,35 +542,15 @@ export default function MesaDetallePage({
       <div className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 pb-36 md:pb-24 md:px-8 lg:pb-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Menú (7 cols) */}
         <section className="lg:col-span-7 min-w-0 space-y-4">
-          {/* Categorías */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setCategoriaActiva("todas")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border whitespace-nowrap ${categoriaActiva === "todas"
-                ? "bg-zinc-100 border-zinc-100 text-zinc-950"
-                : "bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                }`}
-            >
-              Todas
-            </button>
-            {categorias.map((c) => (
-              <button
-                key={c._id}
-                type="button"
-                onClick={() => setCategoriaActiva(c._id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border whitespace-nowrap ${categoriaActiva === c._id
-                  ? "bg-zinc-100 border-zinc-100 text-zinc-950"
-                  : "bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                  }`}
-              >
-                {c.nombre}
-              </button>
-            ))}
-          </div>
+          {/* Categoría y búsqueda */}
+          <div className="flex flex-col sm:flex-row gap-2">
+          <SelectorCategoria
+            categorias={categorias}
+            valor={categoriaActiva}
+            onChange={setCategoriaActiva}
+          />
 
-          {/* Buscador */}
-          <div className="relative">
+          <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500" />
             <input
               type="text"
@@ -587,10 +569,11 @@ export default function MesaDetallePage({
               </button>
             )}
           </div>
+          </div>
 
           {/* Grid de Productos */}
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5">
-            {productosFiltrados.map((prod) => {
+            {paginacion.visibles.map((prod) => {
               const agotado = prod.disponible === false;
               return (
                 <button
@@ -623,6 +606,7 @@ export default function MesaDetallePage({
               );
             })}
           </div>
+          <Paginacion {...paginacion} />
         </section>
 
         {/* Comandero de Mesa (5 cols en desktop, desplegable hacia arriba en móvil y tablet) */}

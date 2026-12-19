@@ -1,4 +1,5 @@
 import { readDb, writeDb, generateId, generateSaleCode } from "@/lib/localdb";
+import { cuadrarPagoMixto } from "@/lib/pagos";
 import { normalizarValorDomicilio } from "@/lib/domicilio";
 import { filtrarPorPeriodo } from "@/lib/dateFilters";
 import {
@@ -34,7 +35,9 @@ export const ventasService = {
       lista = filtrarPorPeriodo(lista, periodo, fechaInicio, fechaFin);
 
       if (metodoPago && metodoPago !== "todos") {
-        lista = lista.filter((v) => v.metodoPago === metodoPago);
+        lista = lista.filter(
+          (v) => v.metodoPago === metodoPago || v.pagos?.some((p) => p.metodoPago === metodoPago)
+        );
       }
 
       if (busqueda && busqueda.trim()) {
@@ -90,6 +93,8 @@ export const ventasService = {
     propina?: number;
     valorDomicilio?: number;
     pagos?: PagoParcial[];
+    /** Cobrar lo acordado en la orden aunque el menú haya cambiado después. */
+    respetarPrecios?: boolean;
   }): Venta {
     if (!datos.items || datos.items.length === 0) {
       throw new Error("La venta debe incluir al menos un producto.");
@@ -107,7 +112,7 @@ export const ventasService = {
       }
       const cantidad = Math.floor(cantidadRaw);
 
-      const productoCatalogo = item.idProducto
+      const productoCatalogo = item.idProducto && !datos.respetarPrecios
         ? db.productos.find((p) => p._id === item.idProducto)
         : undefined;
 
@@ -139,12 +144,17 @@ export const ventasService = {
     const valorDomicilio = normalizarValorDomicilio(tipoServicio, datos.valorDomicilio);
     const total = Math.max(0, subtotal - descuento + propina + valorDomicilio);
 
+    const pago =
+      metodoPagoSeguro === "mixto"
+        ? cuadrarPagoMixto(datos.pagos, total)
+        : { metodoPago: metodoPagoSeguro };
+
     const nuevaVenta: Venta = {
       _id: generateId(),
-      codigo: generateSaleCode(db.ventas.length),
+      codigo: generateSaleCode(db.ventas),
       fechaHora: new Date().toISOString(),
       cliente: datos.cliente?.trim() || "Consumidor Final",
-      metodoPago: metodoPagoSeguro,
+      metodoPago: pago.metodoPago,
       items: itemsProcesados,
       subtotal,
       descuento,
@@ -159,7 +169,7 @@ export const ventasService = {
       meseroNombre: datos.meseroNombre,
       cajeroNombre: datos.cajeroNombre,
       comensales: datos.comensales,
-      pagos: Array.isArray(datos.pagos) && datos.pagos.length > 0 ? datos.pagos : undefined,
+      pagos: pago.pagos,
     };
 
     db.ventas.push(nuevaVenta);

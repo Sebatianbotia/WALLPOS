@@ -14,6 +14,7 @@ import {
   getSyncState,
   updateSyncState,
   restoreDb,
+  quitarDatosDeFabrica,
 } from "@/lib/localdb";
 import { mergeDbSchemas } from "@/lib/dbMerge";
 import {
@@ -551,7 +552,7 @@ export async function reconcileWithR2(): Promise<{
         const text = await resp.Body.transformToString("utf-8");
         if (Buffer.byteLength(text, "utf-8") <= MAX_BACKUP_BYTES) {
           const remoteDb = JSON.parse(text) as DbSchema;
-          const localDb = readDb();
+          const localDb = localState.lastSyncedHash ? readDb() : quitarDatosDeFabrica(readDb());
           const remoteNewer =
             !localState.lastSyncedHash ||
             !localState.lastModifiedAt ||

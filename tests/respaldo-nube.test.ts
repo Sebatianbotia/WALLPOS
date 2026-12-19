@@ -14,6 +14,7 @@ process.env.BUCKET_NAME = "bucket-de-prueba";
 import { getCloudBackupStatus, syncBackupToR2, syncObsequiosToR2 } from "../lib/r2";
 import { guardarObsequios, leerObsequios } from "../lib/obsequiosStore";
 import { readDb, writeDb } from "../lib/localdb";
+import { ventasService } from "../services/ventas.service";
 import { usuariosService } from "../services/usuarios.service";
 
 // Nube simulada: ninguna petición sale a la red
@@ -156,4 +157,26 @@ test("Se conservan 30 copias diarias de obsequios", async () => {
   assert.equal(copias.length, 30);
   assert.ok(copias.includes(`backups/obsequios-historial/obsequios-${new Date().toISOString().slice(0, 10)}.json`));
   assert.ok(otros.has(OBS));
+});
+
+test("Las zonas y mesas eliminadas no reaparecen al reiniciar, y los códigos no se repiten", async () => {
+  borrarDisco();
+  remoto = null;
+  const db = readDb();
+  db.zonas = db.zonas!.filter((z) => z._id === "zona-salon");
+  db.mesas = db.mesas.filter((m) => m.zonaId === "zona-salon");
+  db.gruposAcompanantes = [];
+  db.ventas = [{ _id: "v100", codigo: "VTA-0100", total: 1, items: [] } as any];
+  writeDb(db);
+  await syncBackupToR2();
+
+  borrarDisco();
+  await syncBackupToR2();
+  const tras = readDb();
+  assert.deepEqual(tras.zonas!.map((z) => z._id), ["zona-salon"]);
+  assert.equal(tras.mesas.length, 6);
+  assert.equal(tras.gruposAcompanantes.length, 0);
+
+  const items = [{ idProducto: "x", nombre: "Pizza", precioUnitario: 1, cantidad: 1 }];
+  assert.equal(ventasService.crear({ items }).codigo, "VTA-0101");
 });

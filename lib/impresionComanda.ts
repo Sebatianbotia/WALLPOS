@@ -7,7 +7,7 @@ import {
   imprimirEscPosSerial,
   soportaWebSerial,
 } from "./escposSerial";
-import { enviarARawBt, equipoUsaRawBt, EVENTO_DIALOGO_IMPRESION } from "./rawbt";
+import { equipoUsaBluetooth, EVENTO_DIALOGO_IMPRESION } from "./bluetoothDirecto";
 
 export const CONFIG_COMANDA_DEFECTO: ConfiguracionComanda = {
   activada: false,
@@ -575,14 +575,17 @@ async function despachar(
     if (res.ok || res.incierto || opciones.sinDialogoTrasFallo) return res;
   }
 
-  // 2. Tablet Android con RawBT
-  if (equipoUsaRawBt()) {
-    const res = await enviarARawBt(construirBytes());
-    if (res.ok || res.incierto || opciones.sinDialogoTrasFallo) return res;
-  }
-
-  // 3. ESC/POS directo por puerto serial
-  if (config.modoImpresion === "escpos_serial" && soportaWebSerial()) {
+  // 2. ESC/POS directo: Bluetooth en la tablet que lo activó, o puerto serial en PC
+  if (equipoUsaBluetooth() && soportaWebSerial()) {
+    const res = await imprimirEscPosSerial(construirBytes(), undefined, { bluetooth: true });
+    if (res.needsPairing) {
+      window.dispatchEvent(new CustomEvent("wallpos:serial-printer-needed"));
+      res.error = "Vuelve a elegir la impresora Bluetooth en este equipo.";
+    }
+    if (res.ok || res.incierto || opciones.sinDialogoTrasFallo) {
+      return { ok: res.ok, incierto: res.incierto, error: res.error };
+    }
+  } else if (config.modoImpresion === "escpos_serial" && soportaWebSerial()) {
     const res = await imprimirEscPosSerial(construirBytes(), config.baudRateSerial || 9600);
     if (res.ok) return { ok: true };
     if (res.needsPairing) {
@@ -592,7 +595,7 @@ async function despachar(
     }
   }
 
-  // 4. Diálogo del navegador
+  // 3. Diálogo del navegador
   return imprimirConDialogo(html, config);
 }
 

@@ -13,10 +13,15 @@ import {
   soportaWebSerial,
 } from "@/lib/escposSerial";
 import { getTabClientId } from "@/lib/tabClientId";
-import { equipoUsaRawBt, EVENTO_DIALOGO_IMPRESION, pareceAndroid } from "@/lib/rawbt";
-import RawBtPanel from "@/components/RawBtPanel";
+import {
+  equipoUsaBluetooth,
+  EVENTO_DIALOGO_IMPRESION,
+  pareceAndroid,
+} from "@/lib/bluetoothDirecto";
+import { prepararSonido, sonarNotificacion } from "@/lib/sonidoNotificacion";
+import BluetoothDirectoPanel from "@/components/BluetoothDirectoPanel";
 
-const CLAVE_AVISO_OCULTO = "wallpos_aviso_rawbt_oculto";
+const CLAVE_AVISO_OCULTO = "wallpos_aviso_bluetooth_oculto";
 
 interface TrabajoFallido {
   id: string;
@@ -27,7 +32,7 @@ interface TrabajoFallido {
 export default function PrintQueueListener() {
   const { user } = useAuth();
   const [pedirVinculacionSerial, setPedirVinculacionSerial] = useState(false);
-  const [ofrecerRawBt, setOfrecerRawBt] = useState(false);
+  const [ofrecerBluetooth, setOfrecerBluetooth] = useState(false);
   const [fallidos, setFallidos] = useState<TrabajoFallido[]>([]);
 
   useEffect(() => {
@@ -75,6 +80,8 @@ export default function PrintQueueListener() {
             if (revisarOtraVez) continue;
             break;
           }
+          // Los reintentos automáticos de la misma comanda no vuelven a sonar
+          if ((data.trabajo.intentos || 1) === 1) sonarNotificacion();
           let resultado: ResultadoImpresion;
           try {
             resultado = await imprimirTrabajoDeCola(data.trabajo);
@@ -112,6 +119,7 @@ export default function PrintQueueListener() {
       }
     };
 
+    const quitarSonido = prepararSonido();
     revisarPuertoSerial();
     const cerrarEscucha = iniciarEscucha();
 
@@ -122,8 +130,8 @@ export default function PrintQueueListener() {
 
     // Apareció el cuadro de impresión en la tablet: ofrecer que las próximas salgan solas
     const onDialogo = () => {
-      if (pareceAndroid() && !equipoUsaRawBt() && !sessionStorage.getItem(CLAVE_AVISO_OCULTO)) {
-        setOfrecerRawBt(true);
+      if (pareceAndroid() && !equipoUsaBluetooth() && !sessionStorage.getItem(CLAVE_AVISO_OCULTO)) {
+        setOfrecerBluetooth(true);
       }
     };
     window.addEventListener(EVENTO_DIALOGO_IMPRESION, onDialogo);
@@ -131,6 +139,7 @@ export default function PrintQueueListener() {
     return () => {
       activo = false;
       cerrarEscucha();
+      quitarSonido();
       setFallidos([]);
       window.removeEventListener("wallpos:serial-printer-needed", onSerialNeeded);
       window.removeEventListener(EVENTO_DIALOGO_IMPRESION, onDialogo);
@@ -152,7 +161,7 @@ export default function PrintQueueListener() {
     }
   }
 
-  if (!pedirVinculacionSerial && !ofrecerRawBt && fallidos.length === 0) return null;
+  if (!pedirVinculacionSerial && !ofrecerBluetooth && fallidos.length === 0) return null;
 
   return (
     <div className="fixed bottom-20 lg:bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] space-y-2">
@@ -190,7 +199,7 @@ export default function PrintQueueListener() {
           ))}
         </div>
       )}
-      {ofrecerRawBt && (
+      {ofrecerBluetooth && (
         <div className="bg-zinc-900 border border-emerald-500/50 rounded-xl p-3.5 shadow-2xl text-xs text-zinc-200 space-y-2">
           <div className="flex items-start justify-between gap-2">
             <p className="font-semibold text-emerald-300">¿Imprimir sin confirmar cada vez?</p>
@@ -198,14 +207,14 @@ export default function PrintQueueListener() {
               type="button"
               onClick={() => {
                 sessionStorage.setItem(CLAVE_AVISO_OCULTO, "1");
-                setOfrecerRawBt(false);
+                setOfrecerBluetooth(false);
               }}
               className="text-zinc-400 hover:text-zinc-200 shrink-0"
             >
               Cerrar
             </button>
           </div>
-          <RawBtPanel />
+          <BluetoothDirectoPanel />
         </div>
       )}
       {pedirVinculacionSerial && (

@@ -80,6 +80,15 @@ export default function PaginaDomicilios() {
       valor: formatearMoneda(informe.resumen.transferencia),
       clase: "text-zinc-100",
     },
+    ...(informe.resumen.mixto > 0
+      ? [
+          {
+            label: "En pedidos con pago mixto",
+            valor: formatearMoneda(informe.resumen.mixto),
+            clase: "text-zinc-100",
+          },
+        ]
+      : []),
     {
       label: "Domicilios cobrados",
       valor: String(informe.resumen.cantidad),

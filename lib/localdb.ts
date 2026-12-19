@@ -163,7 +163,7 @@ function normalizeDbData(raw: Record<string, any>): { data: DbSchema; changed: b
     needsSave = true;
   }
 
-  if (data.gruposAcompanantes.length === 0) {
+  if (!Array.isArray(raw.gruposAcompanantes)) {
     data.gruposAcompanantes = ACOMPANANTES_DEFECTO;
     needsSave = true;
   }
@@ -546,12 +546,37 @@ export function generateId(): string {
   return crypto.randomBytes(12).toString("hex");
 }
 
-export function generateSaleCode(existingCount: number): string {
-  const number = existingCount + 1;
-  return `VTA-${String(number).padStart(4, "0")}`;
+/** Sigue al código más alto, no a la cantidad: así borrar registros no repite códigos. */
+function siguienteCodigo(prefijo: string, existentes: { codigo?: string }[]): string {
+  const mayor = existentes.reduce(
+    (max, r) => Math.max(max, Number(r.codigo?.match(/^[A-Z]+-(\d+)$/)?.[1]) || 0),
+    0
+  );
+  return `${prefijo}-${String(mayor + 1).padStart(4, "0")}`;
 }
 
-export function generateOrderCode(existingCount: number): string {
-  const number = existingCount + 1;
-  return `ORD-${String(number).padStart(4, "0")}`;
+export function generateSaleCode(ventas: { codigo?: string }[]): string {
+  return siguienteCodigo("VTA", ventas);
+}
+
+export function generateOrderCode(ordenes: { codigo?: string }[]): string {
+  return siguienteCodigo("ORD", ordenes);
+}
+
+/**
+ * Quita las zonas, mesas y acompañantes que trae una instalación nueva. Al combinar un disco
+ * recién borrado con la nube, reaparecerían los que el restaurante ya eliminó.
+ */
+export function quitarDatosDeFabrica(db: DbSchema): DbSchema {
+  const ajeno = (defecto: { _id: string }[]) => {
+    const ids = new Set(defecto.map((x) => x._id));
+    return (x: { _id: string }) => !ids.has(x._id);
+  };
+  const mesaAjena = ajeno(MESAS_DEFECTO);
+  return {
+    ...db,
+    zonas: db.zonas?.filter(ajeno(ZONAS_DEFECTO)),
+    mesas: db.mesas.filter((m) => m.estado !== "libre" || mesaAjena(m)),
+    gruposAcompanantes: db.gruposAcompanantes.filter(ajeno(ACOMPANANTES_DEFECTO)),
+  };
 }

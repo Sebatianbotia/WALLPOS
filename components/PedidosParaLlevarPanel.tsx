@@ -6,6 +6,8 @@ import {
   Receipt,
   Eye,
   DollarSign,
+  Pencil,
+  Trash2,
   RotateCcw,
   Loader2,
   X,
@@ -13,13 +15,15 @@ import {
   ShoppingBag,
   Truck,
 } from "lucide-react";
-import { MetodoPago, Venta } from "@/types";
-import { formatearMoneda, formatearFechaHora } from "@/lib/formatters";
+import { MetodoPago, PagoParcial, Venta } from "@/types";
+import { formatearMoneda, formatearFechaHora, obtenerInfoMetodoPago } from "@/lib/formatters";
 import {
   obtenerConfiguracionComanda,
   imprimirComanda,
   encolarImpresionComandaVenta,
 } from "@/lib/impresionComanda";
+import PagoMixtoInputs from "@/components/PagoMixtoInputs";
+import { repartirPagoMixto } from "@/lib/pagos";
 import { useAuth } from "@/components/AuthProvider";
 
 export interface PedidoLlevarItem {
@@ -51,16 +55,19 @@ export interface PedidoLlevarResumen {
   valorDomicilio: number;
   total: number;
   metodoPago?: MetodoPago;
+  pagos?: PagoParcial[];
   meseroNombre?: string;
   cajeroNombre?: string;
 }
 
 interface Props {
+  onEditar: (pedido: PedidoLlevarResumen) => void;
   onCobroExitoso?: () => void;
   onPendientesChange?: (count: number) => void;
 }
 
 export default function PedidosParaLlevarPanel({
+  onEditar,
   onCobroExitoso,
   onPendientesChange,
 }: Props) {
@@ -72,8 +79,13 @@ export default function PedidosParaLlevarPanel({
   const [pedidoDetalle, setPedidoDetalle] = useState<PedidoLlevarResumen | null>(null);
   const [pedidoCobrar, setPedidoCobrar] = useState<PedidoLlevarResumen | null>(null);
 
+  const [pedidoCancelar, setPedidoCancelar] = useState<PedidoLlevarResumen | null>(null);
+  const [cancelando, setCancelando] = useState(false);
+  const [errorCancelar, setErrorCancelar] = useState<string | null>(null);
+
   // Estado cobro modal
   const [metodoPago, setMetodoPago] = useState<MetodoPago>("efectivo");
+  const [efectivoMixto, setEfectivoMixto] = useState<number>(0);
   const [montoRecibido, setMontoRecibido] = useState<number>(0);
   const [descuentoTipo, setDescuentoTipo] = useState<"monto" | "porcentaje">("monto");
   const [descuentoValor, setDescuentoValor] = useState<number>(0);
@@ -193,10 +205,53 @@ export default function PedidosParaLlevarPanel({
     }
   }
 
+  async function confirmarCancelacion() {
+    if (!pedidoCancelar || cancelando) return;
+    const pedido = pedidoCancelar;
+    setCancelando(true);
+    setErrorCancelar(null);
+    try {
+      const res = await fetch(`/api/ordenes/${pedido.ordenId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.error || "No se pudo cancelar el pedido.");
+      }
+    } catch (err) {
+      setErrorCancelar(
+        err instanceof TypeError ? "Sin conexión. Intenta de nuevo." : (err as Error).message
+      );
+      setCancelando(false);
+      return;
+    }
+    setPedidoCancelar(null);
+    setCancelando(false);
+    cargarPedidos();
+
+    // Avisar a Cocina para que no lo prepare
+    const cfg = await obtenerConfiguracionComanda();
+    if (!cfg.activada) return;
+    const base = aVentaVirtual(pedido);
+    const aviso: Venta = {
+      ...base,
+      codigo: `${pedido.codigoOrden} · CANCELADO`,
+      fechaHora: new Date().toISOString(),
+      items: base.items.map((it) => ({ ...it, nombre: `CANCELADO: ${it.nombre}` })),
+    };
+    const cfgCocina = { ...cfg, incluirPrecios: false };
+    if (user?.rol && user.rol !== (cfg.rolImpresionComanda || "cajero")) {
+      if (!(await encolarImpresionComandaVenta(aviso, cfgCocina, user.nombre || "Admin"))) {
+        alert("El pedido se canceló, pero el aviso no se pudo enviar a imprimir. Avisa a Cocina.");
+      }
+    } else {
+      await imprimirComanda(aviso, cfgCocina);
+    }
+  }
+
   function abrirCobro(p: PedidoLlevarResumen) {
     setPedidoCobrar(p);
     setMetodoPago("efectivo");
     setMontoRecibido(0);
+    setEfectivoMixto(0);
     setDescuentoTipo("monto");
     setDescuentoValor(p.descuento || 0);
     setValorDomicilio(p.valorDomicilio || 0);
@@ -237,6 +292,7 @@ export default function PedidosParaLlevarPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           metodoPago,
+          pagos: metodoPago === "mixto" ? repartirPagoMixto(totalCobrar, efectivoMixto) : undefined,
           descuento: descuentoCalculado,
           propina: 0,
           valorDomicilio,
@@ -420,7 +476,7 @@ export default function PedidosParaLlevarPanel({
                     </td>
 
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1.5">
+                      <div className={`flex flex-wrap justify-end gap-1.5 ${pagado ? "" : "w-[17.5rem] ml-auto"}`}>
                         <button
                           type="button"
                           onClick={() => setPedidoDetalle(p)}
@@ -451,12 +507,37 @@ export default function PedidosParaLlevarPanel({
                         {!pagado && (
                           <button
                             type="button"
+                            onClick={() => onEditar(p)}
+                            className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 inline-flex items-center gap-1"
+                            title="Agregar o quitar productos antes de cobrar"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-indigo-300" />
+                            <span>Editar</span>
+                          </button>
+                        )}
+                        {!pagado && (
+                          <button
+                            type="button"
                             onClick={() => abrirCobro(p)}
                             className="h-8 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold inline-flex items-center gap-1"
                             title="Cobrar pedido"
                           >
                             <DollarSign className="w-3.5 h-3.5" />
                             <span>Cobrar</span>
+                          </button>
+                        )}
+                        {!pagado && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setErrorCancelar(null);
+                              setPedidoCancelar(p);
+                            }}
+                            className="h-8 px-2.5 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-300 inline-flex items-center gap-1"
+                            title="Cancelar el pedido completo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Cancelar</span>
                           </button>
                         )}
                       </div>
@@ -559,6 +640,12 @@ export default function PedidosParaLlevarPanel({
                   <span>Total</span>
                   <span>{formatearMoneda(pedidoDetalle.total)}</span>
                 </div>
+                {pedidoDetalle.pagos?.map((p) => (
+                  <div key={p.metodoPago} className="flex justify-between text-zinc-400">
+                    <span>{obtenerInfoMetodoPago(p.metodoPago).label}</span>
+                    <span className="tabular-nums text-zinc-200">{formatearMoneda(p.monto)}</span>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -578,6 +665,59 @@ export default function PedidosParaLlevarPanel({
               >
                 <Receipt className="w-3.5 h-3.5" />
                 <span>Imprimir Factura</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cancelar Pedido */}
+      {pedidoCancelar && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !cancelando) setPedidoCancelar(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="titulo-cancelar-pedido"
+            className="bg-zinc-900 border border-zinc-800 rounded-xl w-full max-w-sm p-5 space-y-4 shadow-2xl"
+          >
+            <h3 id="titulo-cancelar-pedido" className="text-sm font-semibold text-zinc-100">
+              ¿Estás seguro de cancelar el pedido?
+            </h3>
+            <div className="text-xs text-zinc-400 space-y-1.5">
+              <p className="text-zinc-200">
+                {pedidoCancelar.codigoOrden} · {pedidoCancelar.cliente} ·{" "}
+                {formatearMoneda(pedidoCancelar.total)}
+              </p>
+              <p>No se cobrará ni quedará en Caja. Esta acción no se puede deshacer.</p>
+            </div>
+            {errorCancelar && (
+              <p role="alert" className="text-xs text-red-300">
+                {errorCancelar}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                autoFocus
+                disabled={cancelando}
+                onClick={() => setPedidoCancelar(null)}
+                className="h-10 rounded-lg border border-zinc-700 hover:bg-zinc-800 text-zinc-200 text-xs font-medium disabled:opacity-50"
+              >
+                No, conservarlo
+              </button>
+              <button
+                type="button"
+                disabled={cancelando}
+                onClick={confirmarCancelacion}
+                className="h-10 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {cancelando && <Loader2 className="w-4 h-4 animate-spin" />}
+                {cancelando ? "Cancelando..." : "Sí, cancelar"}
               </button>
             </div>
           </div>
@@ -668,8 +808,8 @@ export default function PedidosParaLlevarPanel({
                 <label className="text-xs text-zinc-400 block mb-1">
                   Método de pago
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["efectivo", "transferencia"] as const).map((m) => (
+                <div className="grid grid-cols-3 gap-2">
+                  {(["efectivo", "transferencia", "mixto"] as const).map((m) => (
                     <button
                       key={m}
                       type="button"
@@ -680,11 +820,19 @@ export default function PedidosParaLlevarPanel({
                           : "bg-zinc-950 text-zinc-300 border-zinc-800"
                       }`}
                     >
-                      {m === "efectivo" ? "Efectivo" : "Transferencia"}
+                      {obtenerInfoMetodoPago(m).label}
                     </button>
                   ))}
                 </div>
               </div>
+
+              {metodoPago === "mixto" && (
+                <PagoMixtoInputs
+                  total={totalCobrar}
+                  efectivo={efectivoMixto}
+                  onEfectivoChange={setEfectivoMixto}
+                />
+              )}
 
               {metodoPago === "efectivo" && (
                 <div className="space-y-2">
