@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, use } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -34,6 +34,8 @@ import {
 } from "@/types";
 import { esDescuentoVigenteHoy, calcularMontoDescuento } from "@/lib/descuentos";
 import { formatearMoneda } from "@/lib/formatters";
+import { guardarPendientes, leerPendientes } from "@/lib/pendientesMesa";
+import HistorialCambiosCuenta, { CuentaConCambios } from "@/components/HistorialCambiosCuenta";
 import {
   CONFIG_COMANDA_DEFECTO,
   obtenerConfiguracionComanda,
@@ -73,6 +75,7 @@ export default function MesaDetallePage({
 
   const [mesa, setMesa] = useState<Mesa | null>(null);
   const [orden, setOrden] = useState<OrdenMesa | null>(null);
+  const [anuladas, setAnuladas] = useState<CuentaConCambios[]>([]);
   const [mesasLibres, setMesasLibres] = useState<Mesa[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<CategoriaProducto[]>([]);
@@ -83,6 +86,7 @@ export default function MesaDetallePage({
   const [categoriaActiva, setCategoriaActiva] = useState<string>("todas");
   const [busqueda, setBusqueda] = useState("");
   const [pendientes, setPendientes] = useState<ItemPendiente[]>([]);
+  const pendientesRecuperados = useRef(false);
   const [enviandoCocina, setEnviandoCocina] = useState(false);
 
   // Modal personalización
@@ -133,6 +137,7 @@ export default function MesaDetallePage({
         const dataMesa = await resMesa.json();
         setMesa(dataMesa.mesa);
         setOrden(dataMesa.orden);
+        setAnuladas(Array.isArray(dataMesa.anuladas) ? dataMesa.anuladas : []);
         if (dataMesa.mesa?.estado === "libre") {
           router.replace("/mesas");
         }
@@ -156,10 +161,14 @@ export default function MesaDetallePage({
         const dataMesa = await resMesa.json();
         setMesa(dataMesa.mesa);
         setOrden(dataMesa.orden);
+        setAnuladas(Array.isArray(dataMesa.anuladas) ? dataMesa.anuladas : []);
         if (dataMesa.mesa?.estado === "libre") {
           router.replace("/mesas");
           return;
         }
+        // Lo que se agregó y no alcanzó a enviarse a cocina antes de bloquear el celular o recargar
+        const guardados = leerPendientes<ItemPendiente>(mesaId, dataMesa.orden?._id ?? null);
+        if (guardados.length > 0) setPendientes((prev) => (prev.length > 0 ? prev : guardados));
       }
       if (resProd.ok) setProductos(await resProd.json());
       if (resCat.ok) setCategorias(await resCat.json());
@@ -175,9 +184,21 @@ export default function MesaDetallePage({
     } catch (err) {
       console.error("Error cargando mesa:", err);
     } finally {
+      pendientesRecuperados.current = true;
       setCargando(false);
     }
   }, [mesaId, router]);
+
+  useEffect(() => {
+    if (pendientesRecuperados.current) guardarPendientes(mesaId, orden?._id ?? null, pendientes);
+  }, [mesaId, orden?._id, pendientes]);
+
+  useEffect(() => {
+    if (pendientes.length === 0) return;
+    const avisar = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", avisar);
+    return () => window.removeEventListener("beforeunload", avisar);
+  }, [pendientes.length]);
 
   useEffect(() => {
     cargarDatos();
@@ -893,6 +914,9 @@ export default function MesaDetallePage({
                 })
               )}
             </div>
+            <HistorialCambiosCuenta
+              cuentas={[...(orden ? [{ codigo: orden.codigo, cambios: orden.cambios }] : []), ...anuladas]}
+            />
           </div>
 
           {/* Totales y Acciones de Cierre */}

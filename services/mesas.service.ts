@@ -1,4 +1,5 @@
 import { leerDbCompartida, readDb, writeDb, generateId, generateOrderCode } from "@/lib/localdb";
+import { anotarCambio, Autor } from "@/lib/auditoria";
 import { ElementoPlano, Mesa, OrdenMesa, TipoElementoPlano, ZonaMesa } from "@/types";
 
 const ELEMENTO_PRESETS: Record<TipoElementoPlano, { etiqueta: string; ancho: number; alto: number }> = {
@@ -304,7 +305,7 @@ export const mesasService = {
     return { mesa: db.mesas[idx], orden: db.ordenes![ordenIdx] };
   },
 
-  liberarMesa(mesaId: string, forzarCancelacion: boolean = false): Mesa {
+  liberarMesa(mesaId: string, forzarCancelacion: boolean = false, autor?: Autor): Mesa {
     const db = readDb();
     const idx = db.mesas.findIndex((m) => m._id === mesaId);
     if (idx === -1) throw new Error("Mesa no encontrada.");
@@ -320,12 +321,17 @@ export const mesasService = {
             "La mesa tiene productos cargados. Cóbrala o solicita autorización para anularla."
           );
         }
-        db.ordenes![ordenIdx] = {
-          ...orden,
-          estado: "cancelada",
-          cerradaAt: new Date().toISOString(),
-          actualizadaAt: new Date().toISOString(),
-        };
+        const ahora = new Date().toISOString();
+        const sinCobrar = itemsActivos.reduce((s, i) => s + i.subtotal, 0);
+        db.ordenes![ordenIdx] = anotarCambio(
+          { ...orden, estado: "cancelada", cerradaAt: ahora, actualizadaAt: ahora },
+          autor,
+          "liberar_mesa",
+          itemsActivos.length > 0
+            ? `Con ${itemsActivos.length} producto(s) sin cobrar por ${sinCobrar}`
+            : "Sin productos",
+          ahora
+        );
       }
     }
 

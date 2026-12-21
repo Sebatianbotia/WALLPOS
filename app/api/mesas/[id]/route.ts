@@ -2,11 +2,27 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { mesasService } from "@/services/mesas.service";
 import { ordenesService } from "@/services/ordenes.service";
+import { leerDbCompartida } from "@/lib/localdb";
+
+const DOCE_HORAS = 12 * 60 * 60 * 1000;
+
+/** Cuentas de esta mesa que se anularon hace poco, para ver quién las dejó en cero. */
+function anuladasRecientes(mesaId: string) {
+  const desde = new Date(Date.now() - DOCE_HORAS).toISOString();
+  return (leerDbCompartida().ordenes || [])
+    .filter((o) => o.mesaId === mesaId && o.estado === "cancelada" && (o.cerradaAt || "") > desde)
+    .sort((a, b) => ((a.cerradaAt || "") < (b.cerradaAt || "") ? 1 : -1))
+    .slice(0, 3)
+    .map((o) => ({ codigo: o.codigo, cambios: o.cambios || [] }));
+}
 
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth();
+  if (auth.errorResponse) return auth.errorResponse;
+
   try {
     const { id } = await params;
     const mesa = mesasService.obtenerPorId(id);
@@ -24,10 +40,10 @@ export async function GET(
         meseroId: mesa.meseroId,
         meseroNombre: mesa.meseroNombre || "Mesero",
       });
-      return NextResponse.json(reparada, { status: 200 });
+      return NextResponse.json({ ...reparada, anuladas: anuladasRecientes(id) }, { status: 200 });
     }
 
-    return NextResponse.json({ mesa, orden }, { status: 200 });
+    return NextResponse.json({ mesa, orden, anuladas: anuladasRecientes(id) }, { status: 200 });
   } catch (error) {
     console.error("[GET /api/mesas/[id]]", error);
     return NextResponse.json({ error: "Error al obtener la mesa." }, { status: 500 });

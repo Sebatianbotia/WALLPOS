@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
+import { autorDe } from "@/lib/auditoria";
 import { ordenesService } from "@/services/ordenes.service";
 
 export async function POST(
@@ -36,7 +37,7 @@ export async function PATCH(
       cantidad: body?.cantidad,
       notas: body?.notas,
       cancelar: body?.cancelar,
-    });
+    }, autorDe(auth.user, request));
     return NextResponse.json(orden, { status: 200 });
   } catch (error: any) {
     return NextResponse.json(

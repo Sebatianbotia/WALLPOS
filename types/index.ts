@@ -127,6 +127,16 @@ export type TipoServicio = "mesa" | "llevar" | "domicilio";
 
 export type EstadoOrden = "abierta" | "cuenta_pedida" | "pagada" | "cancelada";
 
+/** Cambio que deja en cero o achica una cuenta, con quién lo hizo. */
+export interface CambioOrden {
+  accion: "anular_producto" | "reducir_cantidad" | "liberar_mesa" | "cancelar_pedido" | "modificar_pedido";
+  detalle: string;
+  por: string;
+  rol?: RolUsuario;
+  equipo?: string;
+  at: string;
+}
+
 export interface OrdenMesa {
   _id: string;
   codigo: string;
@@ -150,6 +160,7 @@ export interface OrdenMesa {
   creadaAt: string;
   actualizadaAt: string;
   cerradaAt?: string;
+  cambios?: CambioOrden[];
 }
 
 export interface ItemVenta {

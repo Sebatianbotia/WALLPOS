@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
+import { autorDe } from "@/lib/auditoria";
 import { ordenesService } from "@/services/ordenes.service";
 
 export async function GET(
@@ -40,7 +41,7 @@ export async function PUT(
         valorDomicilio: body?.valorDomicilio,
         items: body?.items,
         version: body?.version,
-      })
+      }, autorDe(auth.user, request))
     );
   } catch (error) {
     return NextResponse.json(
@@ -52,7 +53,7 @@ export async function PUT(
 
 /** DELETE /api/ordenes/:id → Cancela un pedido para llevar o domicilio sin cobrar. */
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireAuth("cobrar_orden");
@@ -60,7 +61,7 @@ export async function DELETE(
 
   try {
     const { id } = await params;
-    return NextResponse.json(ordenesService.cancelarPedido(id));
+    return NextResponse.json(ordenesService.cancelarPedido(id, autorDe(auth.user, request)));
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Error al cancelar el pedido." },

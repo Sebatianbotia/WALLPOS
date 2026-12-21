@@ -140,6 +140,13 @@ class EscPosBuilder {
   }
 }
 
+/** Texto en negrita y doble alto: el ancho no cambia, así que cabe lo mismo por línea. */
+function destacar(b: EscPosBuilder, texto: string, ancho: number) {
+  b.bold(true).size(false, true);
+  for (const l of envolverLinea(texto, ancho)) b.line(l);
+  b.size(false, false).bold(false);
+}
+
 /** Factura o cuenta para el cliente, a diferencia de una comanda de cocina. */
 export function esDocumentoCliente(config: ConfiguracionComanda): boolean {
   return (
@@ -170,10 +177,10 @@ export function construirTicketEscPos(
 
   if (esFactura) {
     b.line(`# de Orden: ${venta.codigo}`);
-    b.line(`Cliente / Mesa: ${venta.cliente || "Consumidor Final"}`);
+    destacar(b, `Cliente / Mesa: ${venta.cliente || "Consumidor Final"}`, ancho);
   } else {
     b.bold(true).line(`ORDEN: ${venta.codigo}`).bold(false);
-    b.line(`CLIENTE: ${venta.cliente || "Consumidor Final"}`);
+    destacar(b, `CLIENTE: ${venta.cliente || "Consumidor Final"}`, ancho);
   }
   b.line("-".repeat(ancho));
 
@@ -200,9 +207,7 @@ export function construirTicketEscPos(
       }
     }
     if (item.notas?.trim() && !esDocumentoCliente(config)) {
-      for (const l of envolverLinea(`>> ${item.notas.trim()}`, ancho)) {
-        b.bold(true).line(l).bold(false);
-      }
+      destacar(b, `>> ${item.notas.trim()}`, ancho);
     }
   }
 
@@ -262,9 +267,7 @@ export function construirTicketEscPos(
 
   if (venta.notas && venta.notas.trim()) {
     b.line("-".repeat(ancho));
-    for (const l of envolverLinea(`NOTAS: ${venta.notas}`, ancho)) {
-      b.line(l);
-    }
+    destacar(b, `NOTAS: ${venta.notas}`, ancho);
   }
 
   b.line("");

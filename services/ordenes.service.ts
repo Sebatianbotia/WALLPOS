@@ -1,5 +1,6 @@
 import { leerDbCompartida, readDb, writeDb, generateId, generateOrderCode } from "@/lib/localdb";
 import { versionItems } from "@/lib/pedidos";
+import { anotarCambio, Autor } from "@/lib/auditoria";
 import { normalizarValorDomicilio } from "@/lib/domicilio";
 import { ventasService } from "@/services/ventas.service";
 import {
@@ -172,7 +173,8 @@ export const ordenesService = {
       items: ItemPedidoEditado[];
       /** Productos que tenía el pedido al abrirlo, para no pisar cambios de otro equipo. */
       version: string;
-    }
+    },
+    autor?: Autor
   ): { orden: OrdenMesa; cambios: ItemVenta[] } {
     const db = readDb();
     const idx = (db.ordenes || []).findIndex((o) => o._id === ordenId);
@@ -250,7 +252,7 @@ export const ordenesService = {
       anotar("AGREGAR", item, item.cantidad);
     }
 
-    const actualizada = recalcularTotales({
+    let actualizada = recalcularTotales({
       ...orden,
       tipoServicio: datos.tipoServicio,
       cliente: datos.cliente?.trim() || orden.cliente,
@@ -260,13 +262,17 @@ export const ordenesService = {
       rondaActual: nuevos.length > 0 ? ronda : orden.rondaActual,
       actualizadaAt: ahora,
     });
+    if (cambios.length > 0) {
+      const resumen = cambios.map((c) => `${c.cantidad} ${c.nombre}`).join(", ");
+      actualizada = anotarCambio(actualizada, autor, "modificar_pedido", resumen, ahora);
+    }
     db.ordenes![idx] = actualizada;
     writeDb(db);
     return { orden: actualizada, cambios };
   },
 
   /** Cancela un pedido para llevar o domicilio sin cobrar. No genera venta ni toca Caja. */
-  cancelarPedido(ordenId: string): OrdenMesa {
+  cancelarPedido(ordenId: string, autor?: Autor): OrdenMesa {
     const db = readDb();
     const idx = (db.ordenes || []).findIndex((o) => o._id === ordenId);
     if (idx === -1) throw new Error("Pedido no encontrado.");
@@ -279,7 +285,13 @@ export const ordenesService = {
     if (orden.estado === "cancelada") throw new Error("Este pedido ya estaba cancelado.");
 
     const ahora = new Date().toISOString();
-    db.ordenes![idx] = { ...orden, estado: "cancelada", cerradaAt: ahora, actualizadaAt: ahora };
+    db.ordenes![idx] = anotarCambio(
+      { ...orden, estado: "cancelada", cerradaAt: ahora, actualizadaAt: ahora },
+      autor,
+      "cancelar_pedido",
+      `Pedido completo (${orden.total})`,
+      ahora
+    );
     writeDb(db);
     return db.ordenes![idx];
   },
@@ -287,7 +299,8 @@ export const ordenesService = {
   actualizarItem(
     ordenId: string,
     itemId: string,
-    datos: { cantidad?: number; notas?: string; cancelar?: boolean }
+    datos: { cantidad?: number; notas?: string; cancelar?: boolean },
+    autor?: Autor
   ): OrdenMesa {
     const db = readDb();
     const idx = (db.ordenes || []).findIndex((o) => o._id === ordenId);
@@ -320,10 +333,28 @@ export const ordenesService = {
       };
     }
 
-    const actualizada = recalcularTotales({
+    let actualizada = recalcularTotales({
       ...orden,
       actualizadaAt: ahora,
     });
+    const despues = orden.items[itemIdx];
+    if (datos.cancelar && item.estadoCocina !== "cancelado") {
+      actualizada = anotarCambio(
+        actualizada,
+        autor,
+        "anular_producto",
+        `${item.cantidad} ${item.nombre}`,
+        ahora
+      );
+    } else if (despues.cantidad < item.cantidad) {
+      actualizada = anotarCambio(
+        actualizada,
+        autor,
+        "reducir_cantidad",
+        `${item.nombre}: de ${item.cantidad} a ${despues.cantidad}`,
+        ahora
+      );
+    }
 
     db.ordenes![idx] = actualizada;
     writeDb(db);
@@ -332,7 +363,8 @@ export const ordenesService = {
 
   actualizarEstadoCocina(
     ordenId: string,
-    datos: { itemId?: string; ronda?: number; estado: EstadoCocinaItem }
+    datos: { itemId?: string; ronda?: number; estado: EstadoCocinaItem },
+    autor?: Autor
   ): OrdenMesa {
     const estadosValidos: EstadoCocinaItem[] = [
       "pendiente",
@@ -352,11 +384,13 @@ export const ordenesService = {
     const orden = db.ordenes![idx];
     const ahora = new Date().toISOString();
 
+    const anulados: string[] = [];
     orden.items = orden.items.map((item) => {
       if (item.estadoCocina === "cancelado") return item;
       const coincideItem = datos.itemId ? item.itemId === datos.itemId : true;
       const coincideRonda = datos.ronda !== undefined ? item.ronda === datos.ronda : true;
       if (coincideItem && coincideRonda) {
+        if (datos.estado === "cancelado") anulados.push(`${item.cantidad} ${item.nombre}`);
         return {
           ...item,
           estadoCocina: datos.estado,
@@ -366,10 +400,13 @@ export const ordenesService = {
       return item;
     });
 
-    const actualizada = recalcularTotales({
+    let actualizada = recalcularTotales({
       ...orden,
       actualizadaAt: ahora,
     });
+    if (anulados.length > 0) {
+      actualizada = anotarCambio(actualizada, autor, "anular_producto", anulados.join(", "), ahora);
+    }
 
     db.ordenes![idx] = actualizada;
     writeDb(db);

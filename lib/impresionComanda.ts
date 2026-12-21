@@ -356,7 +356,14 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
       margin-top: 2px;
       color: #111;
     }
+    .cliente-destacado {
+      font-size: 1.35em;
+      font-weight: 900;
+      margin: 3px 0;
+      word-break: break-word;
+    }
     .item-nota {
+      font-size: 1.15em;
       font-weight: 900;
       padding-left: 20px;
       margin-top: 2px;
@@ -382,7 +389,9 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
       border: 1px solid #000;
       padding: 4px 6px;
       margin-top: 6px;
-      font-size: 11px;
+      font-size: 1.15em;
+      font-weight: 900;
+      word-break: break-word;
       border-radius: 2px;
     }
     .pie-comanda {
@@ -408,8 +417,8 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
          <div class="meta-fila">
            <span># de Orden: ${escapeHtml(venta.codigo)}</span>
          </div>
-         <div class="meta-fila" style="margin-bottom: 6px;">
-           <span>Cliente / Mesa: ${escapeHtml(venta.cliente || "Consumidor Final")}</span>
+         <div class="cliente-destacado" style="margin-bottom: 6px;">
+           Cliente / Mesa: ${escapeHtml(venta.cliente || "Consumidor Final")}
          </div>`
       : `<div class="titulo">${escapeHtml(config.tituloComanda || "COMANDA")}</div>
          <div class="doble-linea"></div>
@@ -417,8 +426,8 @@ export function generarHtmlComanda(venta: Venta, config: ConfiguracionComanda): 
            <span><b>ORDEN:</b> ${escapeHtml(venta.codigo)}</span>
            <span>${escapeHtml(formatearFechaHora(venta.fechaHora))}</span>
          </div>
-         <div class="meta-fila">
-           <span><b>CLIENTE:</b> ${escapeHtml(venta.cliente || "Consumidor Final")}</span>
+         <div class="cliente-destacado">
+           CLIENTE: ${escapeHtml(venta.cliente || "Consumidor Final")}
          </div>
          <div class="linea"></div>`
     }

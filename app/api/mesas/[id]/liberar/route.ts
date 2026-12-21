@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { mesasService } from "@/services/mesas.service";
 import { hasPermission } from "@/lib/roles";
+import { autorDe } from "@/lib/auditoria";
 
 export async function POST(
   request: Request,
@@ -14,7 +15,7 @@ export async function POST(
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
     const forzar = Boolean(body?.forzar) && hasPermission(auth.user.rol, "cobrar_orden");
-    const mesa = mesasService.liberarMesa(id, forzar);
+    const mesa = mesasService.liberarMesa(id, forzar, autorDe(auth.user, request));
     return NextResponse.json(mesa, { status: 200 });
   } catch (error: any) {
     return NextResponse.json(
