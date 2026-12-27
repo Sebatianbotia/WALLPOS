@@ -7,6 +7,8 @@ import {
   DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import crypto from "crypto";
+import zlib from "zlib";
 import {
   readDb,
   getDbHash,
@@ -42,6 +44,83 @@ declare global {
   var __wallposSyncEnCurso: { db: boolean; obsequios: boolean } | undefined;
 }
 const enCurso = (globalThis.__wallposSyncEnCurso ??= { db: false, obsequios: false });
+
+/**
+ * La copia del día pesa lo mismo que la base: con los cambios ya a salvo en el respaldo
+ * principal, basta con actualizarla cada tanto. Render cobra cada byte que sale.
+ */
+const COPIA_DIARIA_CADA_MS = 10 * 60_000;
+
+declare global {
+  var __wallposRespaldo:
+    | {
+        crudo?: string;
+        huella?: string;
+        diaria?: { clave: string; huella: string; at: number };
+      }
+    | undefined;
+}
+const memoria = (globalThis.__wallposRespaldo ??= {});
+
+/**
+ * Huella de lo que vale la pena respaldar. Cada sesión abierta anota su último acceso una vez
+ * por minuto: ese dato solo no justifica subir la base entera a la nube.
+ */
+export function huellaRespaldo(json: string, hashCrudo: string): string {
+  if (memoria.crudo === hashCrudo && memoria.huella) return memoria.huella;
+  let base = json;
+  try {
+    const db = JSON.parse(json);
+    if (Array.isArray(db?.sesiones)) {
+      db.sesiones = db.sesiones.map((s: Record<string, unknown>) => {
+        const copia = { ...s };
+        delete copia.ultimoAcceso;
+        return copia;
+      });
+    }
+    base = JSON.stringify(db);
+  } catch {
+    // Si no se puede leer, cualquier cambio en el archivo cuenta
+  }
+  const huella = crypto.createHash("sha256").update(base, "utf-8").digest("hex");
+  memoria.crudo = hashCrudo;
+  memoria.huella = huella;
+  return huella;
+}
+
+function baseParaRespaldo(): { json: string; hash: string; sizeBytes: number } {
+  const crudo = getRawDbJson();
+  return { ...crudo, hash: huellaRespaldo(crudo.json, crudo.hash) };
+}
+
+function huellaActual(): string {
+  const crudo = getDbHash();
+  if (memoria.crudo === crudo && memoria.huella) return memoria.huella;
+  return baseParaRespaldo().hash;
+}
+
+/** Se sube comprimido: la base es texto y queda unas diez veces más liviana. */
+function contenidoComprimido(json: string) {
+  return {
+    Body: zlib.gzipSync(Buffer.from(json, "utf-8")),
+    ContentType: "application/json; charset=utf-8",
+    ContentEncoding: "gzip",
+  };
+}
+
+/** Lee un respaldo comprimido o uno de antes, sin comprimir. */
+async function leerRespaldo(body: { transformToByteArray(): Promise<Uint8Array> }): Promise<string> {
+  const excede = () => new Error("El respaldo remoto excede el tamaño máximo permitido.");
+  const bytes = Buffer.from(await body.transformToByteArray());
+  if (bytes.length > MAX_BACKUP_BYTES) throw excede();
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes.toString("utf-8");
+  try {
+    return zlib.gunzipSync(bytes, { maxOutputLength: MAX_BACKUP_BYTES }).toString("utf-8");
+  } catch (err) {
+    if (err instanceof RangeError) throw excede();
+    throw new Error("El respaldo remoto no es un respaldo válido.");
+  }
+}
 
 interface R2Config {
   accountId: string;
@@ -146,7 +225,7 @@ function getDailySnapshotKey(date = new Date()): string {
 export function getCloudBackupStatus(): CloudBackupStatus {
   const configured = isR2Configured();
   const syncState = getSyncState();
-  const hash = getDbHash();
+  const hash = huellaActual();
   const estadoObsequios = leerEstadoNube();
   let obsequiosPendientes = true;
   try {
@@ -249,13 +328,22 @@ export async function syncBackupToR2(options?: {
   enCurso.db = true;
 
   try {
-    const { json, hash, sizeBytes } = getRawDbJson();
+    const { json, hash, sizeBytes } = baseParaRespaldo();
     if (sizeBytes > MAX_BACKUP_BYTES) {
       throw new Error("El tamaño de la base de datos excede el límite permitido.");
     }
 
     const currentState = getSyncState();
-    if (!options?.force && currentState.lastSyncedHash === hash) {
+    const dailyKey = getDailySnapshotKey();
+    const ahoraMs = Date.now();
+    const diaria = memoria.diaria;
+    const subirPrincipal = Boolean(options?.force) || currentState.lastSyncedHash !== hash;
+    const subirDiaria =
+      Boolean(options?.force) ||
+      !diaria ||
+      diaria.clave !== dailyKey ||
+      (diaria.huella !== hash && ahoraMs - diaria.at >= COPIA_DIARIA_CADA_MS);
+    if (!subirPrincipal && !subirDiaria) {
       return {
         synced: false,
         skipped: true,
@@ -266,40 +354,41 @@ export async function syncBackupToR2(options?: {
 
     const client = createR2Client(cfg);
     const nowIso = new Date().toISOString();
-    const dailyKey = getDailySnapshotKey();
+    const contenido = contenidoComprimido(json);
 
     // 1. Subir última versión (para restauración rápida con 1 clic)
-    await client.send(
-      new PutObjectCommand({
-        Bucket: cfg.bucketName,
-        Key: LATEST_KEY,
-        Body: json,
-        ContentType: "application/json; charset=utf-8",
-        Metadata: {
-          sha256: hash,
-          syncedat: nowIso,
-        },
-      }),
-      { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
-    );
+    if (subirPrincipal) {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: cfg.bucketName,
+          Key: LATEST_KEY,
+          ...contenido,
+          Metadata: {
+            sha256: hash,
+            syncedat: nowIso,
+          },
+        }),
+        { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
+      );
+    }
 
-    // 2. Actualizar instantánea diaria en historial
-    await client.send(
-      new PutObjectCommand({
-        Bucket: cfg.bucketName,
-        Key: dailyKey,
-        Body: json,
-        ContentType: "application/json; charset=utf-8",
-        Metadata: {
-          sha256: hash,
-          syncedat: nowIso,
-        },
-      }),
-      { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
-    );
-
-    // 3. Mantener solo los últimos 30 días de historial
-    await cleanupOldSnapshots(client, cfg.bucketName);
+    // 2. Actualizar la copia del día y mantener solo los últimos 30 días
+    if (subirDiaria) {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: cfg.bucketName,
+          Key: dailyKey,
+          ...contenido,
+          Metadata: {
+            sha256: hash,
+            syncedat: nowIso,
+          },
+        }),
+        { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
+      );
+      memoria.diaria = { clave: dailyKey, huella: hash, at: ahoraMs };
+      await cleanupOldSnapshots(client, cfg.bucketName);
+    }
 
     updateSyncState({
       lastSyncedAt: nowIso,
@@ -420,16 +509,13 @@ export async function restoreBackupFromR2(key: string): Promise<{
       throw new Error("El respaldo remoto está vacío.");
     }
 
-    const text = await response.Body.transformToString("utf-8");
-    if (Buffer.byteLength(text, "utf-8") > MAX_BACKUP_BYTES) {
-      throw new Error("El respaldo remoto excede el tamaño máximo permitido.");
-    }
+    const text = await leerRespaldo(response.Body);
 
     const parsed = JSON.parse(text);
     // restoreDb valida esquema, protege contra prototype pollution y guarda database.bak.json
     const restored = restoreDb(parsed);
 
-    const { hash } = getRawDbJson();
+    const { hash } = baseParaRespaldo();
     updateSyncState({
       lastSyncedAt: new Date().toISOString(),
       lastSyncedHash: hash,
@@ -502,7 +588,7 @@ export async function reconcileWithR2(): Promise<{
   try {
     const client = createR2Client(cfg);
     const localState = getSyncState();
-    const { hash: localHash } = getRawDbJson();
+    const { hash: localHash } = baseParaRespaldo();
 
     let remoteHash: string | null = null;
     let remoteSyncedAt: string | null = null;
@@ -549,25 +635,22 @@ export async function reconcileWithR2(): Promise<{
         { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
       );
       if (resp.Body) {
-        const text = await resp.Body.transformToString("utf-8");
-        if (Buffer.byteLength(text, "utf-8") <= MAX_BACKUP_BYTES) {
-          const remoteDb = JSON.parse(text) as DbSchema;
-          const localDb = localState.lastSyncedHash ? readDb() : quitarDatosDeFabrica(readDb());
-          const remoteNewer =
-            !localState.lastSyncedHash ||
-            !localState.lastModifiedAt ||
-            (remoteSyncedAt &&
-              new Date(remoteSyncedAt).getTime() >=
-                new Date(localState.lastModifiedAt).getTime());
+        const remoteDb = JSON.parse(await leerRespaldo(resp.Body)) as DbSchema;
+        const localDb = localState.lastSyncedHash ? readDb() : quitarDatosDeFabrica(readDb());
+        const remoteNewer =
+          !localState.lastSyncedHash ||
+          !localState.lastModifiedAt ||
+          (remoteSyncedAt &&
+            new Date(remoteSyncedAt).getTime() >=
+              new Date(localState.lastModifiedAt).getTime());
 
-          const merged = mergeDbSchemas(localDb, remoteDb, Boolean(remoteNewer));
-          restoreDb(merged);
-          pulled = true;
-        }
+        const merged = mergeDbSchemas(localDb, remoteDb, Boolean(remoteNewer));
+        restoreDb(merged);
+        pulled = true;
       }
     }
 
-    const { json: finalJson, hash: finalHash, sizeBytes } = getRawDbJson();
+    const { json: finalJson, hash: finalHash, sizeBytes } = baseParaRespaldo();
     if (sizeBytes > MAX_BACKUP_BYTES) {
       throw new Error("El tamaño de la base de datos excede el límite permitido.");
     }
@@ -578,8 +661,7 @@ export async function reconcileWithR2(): Promise<{
         new PutObjectCommand({
           Bucket: cfg.bucketName,
           Key: LATEST_KEY,
-          Body: finalJson,
-          ContentType: "application/json; charset=utf-8",
+          ...contenidoComprimido(finalJson),
           Metadata: {
             sha256: finalHash,
             syncedat: nowIso,
