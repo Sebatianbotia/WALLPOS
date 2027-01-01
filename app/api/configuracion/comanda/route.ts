@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { readDb, writeDb, CONFIG_COMANDA_DEFECTO } from "@/lib/localdb";
 import { ConfiguracionComanda } from "@/types";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET() {
+async function manejarGET() {
   try {
     const db = readDb();
     const config = db.configuracionComanda || CONFIG_COMANDA_DEFECTO;
@@ -14,7 +15,7 @@ export async function GET() {
   }
 }
 
-export async function PUT(request: Request) {
+async function manejarPUT(request: Request) {
   const auth = await requireAuth(["gestionar_config", "cobrar_orden"]);
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -76,3 +77,6 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Error al guardar la configuración" }, { status: 500 });
   }
 }
+
+export const GET = conSede(manejarGET);
+export const PUT = conSede(manejarPUT);

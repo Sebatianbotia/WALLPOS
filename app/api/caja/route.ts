@@ -7,8 +7,9 @@ import {
   OrigenMovimientoCaja,
   MetodoPago,
 } from "@/types";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET(request: Request) {
+async function manejarGET(request: Request) {
   const auth = await requireAuth("gestionar_caja");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("gestionar_caja");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -74,3 +75,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);

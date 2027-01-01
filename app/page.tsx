@@ -32,6 +32,7 @@ import { Paginacion, SelectorCategoria, usePaginacion } from "@/components/Catal
 import PagoMixtoInputs from "@/components/PagoMixtoInputs";
 import PedidosParaLlevarPanel, { PedidoLlevarResumen } from "@/components/PedidosParaLlevarPanel";
 import { useAuth } from "@/components/AuthProvider";
+import { rolParaImpresion } from "@/lib/sedesCliente";
 import { hasPermission } from "@/lib/roles";
 
 interface ItemCarrito {
@@ -376,7 +377,7 @@ export default function PuntoDeVenta() {
           notas: data.orden.notas,
         };
         const config = { ...configComanda, incluirPrecios: false };
-        if (user?.rol && user.rol !== (configComanda.rolImpresionComanda || "cajero")) {
+        if (user?.rol && rolParaImpresion(user.rol) !== (configComanda.rolImpresionComanda || "cajero")) {
           if (!(await encolarImpresionComandaVenta(comanda, config, user.nombre || "Usuario"))) {
             alert("El pedido se modificó, pero el cambio no se pudo enviar a imprimir. Avisa a Cocina.");
           }
@@ -438,7 +439,7 @@ export default function PuntoDeVenta() {
             notas: ordenCreada.notas,
           };
           const rolImpresion = configComanda.rolImpresionComanda || "cajero";
-          if (user?.rol !== rolImpresion) {
+          if (rolParaImpresion(user?.rol) !== rolImpresion) {
             const encolada = await encolarImpresionComandaVenta(
               ventaComanda,
               { ...configComanda, incluirPrecios: false },
@@ -500,7 +501,7 @@ export default function PuntoDeVenta() {
       // Si la generación de comandas está activada, imprimir o encolar según el rol configurado
       if (configComanda.activada) {
         const rolImpresion = configComanda.rolImpresionComanda || "cajero";
-        if (user?.rol && user.rol !== rolImpresion) {
+        if (user?.rol && rolParaImpresion(user.rol) !== rolImpresion) {
           const encolada = await encolarImpresionComandaVenta(
             ventaGuardada,
             configComanda,

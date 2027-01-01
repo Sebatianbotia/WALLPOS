@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth-server";
 import { usuariosService } from "@/services/usuarios.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   try {
     const user = await getSessionUser();
     if (user?.sessionId) {
@@ -36,3 +37,6 @@ export async function POST(request: Request) {
 
   return response;
 }
+
+// Sin sede: cerrar sesión siempre debe funcionar
+export const POST = conSede(manejarPOST, { sinSede: true });

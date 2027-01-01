@@ -24,3 +24,18 @@ export async function verifyJWT(token: string) {
     return null;
   }
 }
+
+/**
+ * Mismo token con otro rol: conserva el id de sesión (jti), la fecha de emisión y el
+ * vencimiento. Sirve para que el middleware (que lee el rol del token) vea el rol vigente
+ * sin obligar a cerrar sesión.
+ */
+export async function reemitirConRol(payload: Record<string, unknown>, rol: string) {
+  const { iat, exp, ...resto } = payload;
+  const jwt = new SignJWT({ ...resto, rol }).setProtectedHeader({ alg: "HS256" });
+  if (typeof iat === "number") jwt.setIssuedAt(iat);
+  else jwt.setIssuedAt();
+  if (typeof exp === "number") jwt.setExpirationTime(exp);
+  else jwt.setExpirationTime("24h");
+  return jwt.sign(getJwtSecretKey());
+}

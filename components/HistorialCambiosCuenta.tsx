@@ -16,7 +16,7 @@ const ACCION: Record<CambioOrden["accion"], string> = {
   modificar_pedido: "Modificó",
 };
 
-const ROL: Record<string, string> = { admin: "admin", cajero: "caja", mesero: "mesero", cocina: "cocina" };
+const ROL: Record<string, string> = { superadmin: "super admin", admin: "admin", cajero: "caja", mesero: "mesero", cocina: "cocina" };
 
 const hora = (iso: string) =>
   new Date(iso).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", second: "2-digit" });

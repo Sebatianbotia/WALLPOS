@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { ventasService } from "@/services/ventas.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET(
+async function manejarGET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -30,7 +31,7 @@ export async function GET(
   }
 }
 
-export async function DELETE(
+async function manejarDELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -60,3 +61,6 @@ export async function DELETE(
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const DELETE = conSede(manejarDELETE);

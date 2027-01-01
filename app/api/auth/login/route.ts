@@ -3,6 +3,9 @@ import { signJWT } from "@/lib/auth";
 import { usuariosService } from "@/services/usuarios.service";
 import { getHomeRouteForRole } from "@/lib/roles";
 import { setActiveCajaSession } from "@/lib/cajaSesion";
+import { conSede } from "@/lib/almacen/rutas";
+import { usaBaseDeDatos } from "@/lib/almacen";
+import { resumirSede, sedesDeUsuario } from "@/services/sedes.service";
 
 const MAX_ATTEMPTS = 10;
 const WINDOW_MS = 15 * 60 * 1000; // 15 minutos
@@ -26,7 +29,7 @@ function isSecureRequest(request: Request): boolean {
   }
 }
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   try {
     if (!process.env.JWT_SECRET) {
       console.error("[POST /api/auth/login] JWT_SECRET no configurado.");
@@ -59,8 +62,25 @@ export async function POST(request: Request) {
     if (usuario) {
       failedAttempts.delete(clientKey);
 
-      if (usuario.rol === "cajero") {
-        const abierta = usuariosService.obtenerSesionCajero();
+      // Sedes donde puede trabajar: con una se fija sola; con varias elige después (o ya
+      // la manda en sedeId)
+      const sedes = sedesDeUsuario(usuario);
+      if (!sedes.length) {
+        return NextResponse.json(
+          { error: "Tu usuario no tiene ninguna sede activa asignada. Pide al administrador que te asigne una." },
+          { status: 403 }
+        );
+      }
+      const pedida = typeof body?.sedeId === "string" ? body.sedeId : "";
+      if (pedida && !sedes.some((s) => s._id === pedida)) {
+        return NextResponse.json({ error: "No tienes acceso a esa sede." }, { status: 403 });
+      }
+      const sedeId = usaBaseDeDatos()
+        ? pedida || (sedes.length === 1 ? sedes[0]._id : null)
+        : undefined;
+
+      if (usuario.rol === "cajero" && sedeId !== null) {
+        const abierta = usuariosService.obtenerSesionCajero(sedeId ?? undefined);
         if (abierta && body?.cerrarOtraCaja !== true) {
           return NextResponse.json(
             {
@@ -83,9 +103,9 @@ export async function POST(request: Request) {
         ? "Móvil / Tablet"
         : "Navegador Web";
 
-      const sesion = usuariosService.registrarSesion(usuario, dispositivo);
+      const sesion = usuariosService.registrarSesion(usuario, dispositivo, sedeId);
       // La pestaña de la sesión reemplazada deja de ser la Caja activa de inmediato
-      if (usuario.rol === "cajero") setActiveCajaSession(null);
+      if (usuario.rol === "cajero" && sedeId !== null) setActiveCajaSession(null, sedeId);
 
       const token = await signJWT({
         jti: sesion._id,
@@ -95,11 +115,15 @@ export async function POST(request: Request) {
         rol: usuario.rol,
       });
 
+      const activa = sedeId === null ? null : sedes.find((s) => s._id === sedeId) ?? sedes[0];
       const response = NextResponse.json(
         {
           success: true,
           user: usuario,
           homeRoute: getHomeRouteForRole(usuario.rol),
+          sedeActiva: activa ? resumirSede(activa) : null,
+          sedes: sedes.map(resumirSede),
+          elegirSede: activa === null,
         },
         { status: 200 }
       );
@@ -129,3 +153,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Error en el servidor" }, { status: 500 });
   }
 }
+
+// Sin sede: el login es justamente donde se elige
+export const POST = conSede(manejarPOST, { sinSede: true });

@@ -10,12 +10,19 @@ export type Permiso =
   | "editar_menu"
   | "gestionar_mesas_config"
   | "gestionar_usuarios"
-  | "gestionar_config";
+  | "gestionar_config"
+  | "gestionar_sedes";
 
 export const ROLES_META: Record<
   RolUsuario,
   { label: string; descripcion: string; homeRoute: string; badgeClass: string }
 > = {
+  superadmin: {
+    label: "Super admin",
+    descripcion: "El dueño: todo lo del administrador en todas las sedes, y gestión de sedes.",
+    homeRoute: "/mesas",
+    badgeClass: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30",
+  },
   admin: {
     label: "Administrador",
     descripcion: "Acceso total al sistema, menú, usuarios, caja y configuración.",
@@ -42,19 +49,22 @@ export const ROLES_META: Record<
   },
 };
 
+const PERMISOS_ADMIN: Permiso[] = [
+  "tomar_pedidos",
+  "cobrar_orden",
+  "operar_cocina",
+  "ver_ventas",
+  "anular_venta",
+  "gestionar_caja",
+  "editar_menu",
+  "gestionar_mesas_config",
+  "gestionar_usuarios",
+  "gestionar_config",
+];
+
 const PERMISOS_POR_ROL: Record<RolUsuario, Permiso[]> = {
-  admin: [
-    "tomar_pedidos",
-    "cobrar_orden",
-    "operar_cocina",
-    "ver_ventas",
-    "anular_venta",
-    "gestionar_caja",
-    "editar_menu",
-    "gestionar_mesas_config",
-    "gestionar_usuarios",
-    "gestionar_config",
-  ],
+  superadmin: [...PERMISOS_ADMIN, "gestionar_sedes"],
+  admin: PERMISOS_ADMIN,
   cajero: [
     "tomar_pedidos",
     "cobrar_orden",
@@ -64,6 +74,15 @@ const PERMISOS_POR_ROL: Record<RolUsuario, Permiso[]> = {
   mesero: ["tomar_pedidos", "operar_cocina"],
   cocina: ["operar_cocina"],
 };
+
+/** Admin o superadmin: el superadmin tiene todo lo del admin (en todas las sedes). */
+export function esAdministrador(rol: string | undefined | null): boolean {
+  return rol === "admin" || rol === "superadmin";
+}
+
+export function esSuperadmin(rol: string | undefined | null): boolean {
+  return rol === "superadmin";
+}
 
 export function hasPermission(rol: RolUsuario | undefined | null, permiso: Permiso): boolean {
   if (!rol) return false;
@@ -81,7 +100,10 @@ export function canAccessPage(
   puedeEntregarObsequios?: boolean
 ): boolean {
   if (!rol) return false;
-  if (rol === "admin") return true;
+  if (pathname === "/superadmin" || pathname.startsWith("/superadmin/")) {
+    return hasPermission(rol, "gestionar_sedes");
+  }
+  if (esAdministrador(rol)) return true;
 
   if (pathname === "/cocina" || pathname.startsWith("/cocina/")) {
     return hasPermission(rol, "operar_cocina");

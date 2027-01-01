@@ -5,6 +5,7 @@ import { ConfiguracionComanda, CloudBackupStatus, CloudBackupFile, ReglaDescuent
 import { DIAS_SEMANA_CORTOS } from "@/lib/descuentos";
 import UsuariosRolesPanel from "@/components/UsuariosRolesPanel";
 import { useAuth } from "@/components/AuthProvider";
+import { esAdministrador } from "@/lib/sedesCliente";
 import {
   CONFIG_COMANDA_DEFECTO,
   obtenerConfiguracionComanda,
@@ -675,6 +676,30 @@ export default function PaginaConfiguracion() {
               </button>
             </section>
 
+            {/* Documentos que la base de datos rechazó: la pantalla los muestra pero no quedaron
+                guardados, así que se perderían al reiniciar el servidor */}
+            {(cloudStatus?.almacen?.rechazados?.length ?? 0) > 0 && (
+              <section className="py-5 border-b border-zinc-800/70">
+                <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-4 space-y-2">
+                  <p className="text-sm font-medium text-red-300">
+                    {cloudStatus?.almacen?.ultimoError ||
+                      `${cloudStatus?.almacen?.rechazados.length} documentos no se pudieron guardar.`}
+                  </p>
+                  <p className="text-xs text-red-200/80 leading-relaxed">
+                    Vuelve a editarlos (por ejemplo, quitando emojis o símbolos raros del texto) para que se
+                    guarden. Si no, se perderán cuando el servidor se reinicie.
+                  </p>
+                  <ul className="text-[11px] text-red-200/70 space-y-0.5">
+                    {cloudStatus?.almacen?.rechazados.slice(-10).map((r) => (
+                      <li key={`${r.sede}/${r.coleccion}/${r.id}`}>
+                        {r.sede} · {r.coleccion} · {r.id} — {r.mensaje}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            )}
+
             {/* Respaldo en la nube (Cloudflare R2) */}
             <section className="py-7 border-b border-zinc-800/70 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -902,14 +927,14 @@ export default function PaginaConfiguracion() {
                 </p>
               </div>
 
-              {usuariosSistema.filter((u) => u.rol !== "admin" && u.activo).length === 0 ? (
+              {usuariosSistema.filter((u) => !esAdministrador(u.rol) && u.activo).length === 0 ? (
                 <p className="text-xs text-zinc-500 py-2">
                   No hay otros usuarios activos registrados.
                 </p>
               ) : (
                 <div className="divide-y divide-zinc-800/70 border border-zinc-800/80 rounded-xl overflow-hidden bg-zinc-900/20">
                   {usuariosSistema
-                    .filter((u) => u.rol !== "admin" && u.activo)
+                    .filter((u) => !esAdministrador(u.rol) && u.activo)
                     .map((u) => {
                       const habilitado = Boolean(u.puedeEntregarObsequios);
                       const cargandoItem = actualizandoObsequioUserId === u._id;
@@ -1689,14 +1714,14 @@ export default function PaginaConfiguracion() {
                 </p>
               </div>
 
-              {usuariosSistema.filter((u) => u.rol !== "admin" && u.activo).length === 0 ? (
+              {usuariosSistema.filter((u) => !esAdministrador(u.rol) && u.activo).length === 0 ? (
                 <p className="text-xs text-zinc-500 py-2">
                   No hay otros usuarios activos registrados.
                 </p>
               ) : (
                 <div className="divide-y divide-zinc-800/70 border border-zinc-800/80 rounded-xl overflow-hidden bg-zinc-900/20">
                   {usuariosSistema
-                    .filter((u) => u.rol !== "admin" && u.activo)
+                    .filter((u) => !esAdministrador(u.rol) && u.activo)
                     .map((u) => {
                       const habilitado = Boolean(u.puedeEntregarObsequios);
                       const cargandoItem = actualizandoObsequioUserId === u._id;

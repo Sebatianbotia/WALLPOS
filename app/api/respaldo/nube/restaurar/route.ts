@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { restoreBackupFromR2, isR2Configured } from "@/lib/r2";
+import { conSede } from "@/lib/almacen/rutas";
 
 /**
  * POST /api/respaldo/nube/restaurar
  * Descarga y restaura un respaldo específico desde Cloudflare R2 previa validación estricta.
  */
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("gestionar_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await restoreBackupFromR2(key.trim());
+    const result = await restoreBackupFromR2(key.trim(), { esSuperadmin: auth.user.rol === "superadmin" });
 
     return NextResponse.json(
       {
@@ -51,3 +52,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: msg }, { status });
   }
 }
+
+export const POST = conSede(manejarPOST);

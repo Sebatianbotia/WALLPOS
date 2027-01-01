@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { autorDe } from "@/lib/auditoria";
 import { ordenesService } from "@/services/ordenes.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET(
+async function manejarGET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -23,7 +24,7 @@ export async function GET(
 }
 
 /** PUT /api/ordenes/:id → Modifica un pedido para llevar o domicilio antes de cobrarlo. */
-export async function PUT(
+async function manejarPUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -52,7 +53,7 @@ export async function PUT(
 }
 
 /** DELETE /api/ordenes/:id → Cancela un pedido para llevar o domicilio sin cobrar. */
-export async function DELETE(
+async function manejarDELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -69,3 +70,7 @@ export async function DELETE(
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const PUT = conSede(manejarPUT);
+export const DELETE = conSede(manejarDELETE);

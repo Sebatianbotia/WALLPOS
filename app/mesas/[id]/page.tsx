@@ -46,6 +46,7 @@ import {
 } from "@/lib/impresionComanda";
 import { Paginacion, SelectorCategoria, usePaginacion } from "@/components/CatalogoControles";
 import { useAuth } from "@/components/AuthProvider";
+import { rolParaImpresion } from "@/lib/sedesCliente";
 import { hasPermission } from "@/lib/roles";
 
 interface ItemPendiente {
@@ -320,7 +321,7 @@ export default function MesaDetallePage({
       setPendientes([]);
       if (imprimir) {
         const rolImpresion = configComanda.rolImpresionComanda || "cajero";
-        if (user?.rol !== rolImpresion) {
+        if (rolParaImpresion(user?.rol) !== rolImpresion) {
           const ok = await encolarImpresionComandaOrden(
             data.orden,
             data.nuevosItems,
@@ -809,7 +810,7 @@ export default function MesaDetallePage({
                   type="button"
                   onClick={async () => {
                     const rolImpresion = configComanda.rolImpresionComanda || "cajero";
-                    if (user?.rol !== rolImpresion) {
+                    if (rolParaImpresion(user?.rol) !== rolImpresion) {
                       const ok = await encolarImpresionComandaOrden(
                         orden,
                         itemsActivos,

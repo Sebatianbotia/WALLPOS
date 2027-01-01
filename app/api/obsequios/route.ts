@@ -1,3 +1,4 @@
+import { esAdministrador } from "@/lib/roles";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { syncObsequiosToR2 } from "@/lib/r2";
@@ -9,6 +10,7 @@ import {
   MetricasObsequios,
   ItemObsequio,
 } from "@/types";
+import { conSede } from "@/lib/almacen/rutas";
 
 function guardarYRespaldar(db: ObsequiosDb): void {
   guardarObsequios(db);
@@ -95,12 +97,12 @@ function obtenerRangoFechas(
   return { inicio: null, fin: null };
 }
 
-export async function GET(req: NextRequest) {
+async function manejarGET(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
-  if (user.rol !== "admin" && !user.puedeEntregarObsequios) {
+  if (!esAdministrador(user.rol) && !user.puedeEntregarObsequios) {
     return NextResponse.json(
       { error: "No tienes permiso para acceder a Obsequios." },
       { status: 403 }
@@ -174,12 +176,12 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function manejarPOST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
-  if (user.rol !== "admin" && !user.puedeEntregarObsequios) {
+  if (!esAdministrador(user.rol) && !user.puedeEntregarObsequios) {
     return NextResponse.json(
       { error: "No tienes permiso para entregar obsequios." },
       { status: 403 }
@@ -333,12 +335,12 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function manejarDELETE(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "No autorizado." }, { status: 401 });
   }
-  if (user.rol !== "admin" && !user.puedeEntregarObsequios) {
+  if (!esAdministrador(user.rol) && !user.puedeEntregarObsequios) {
     return NextResponse.json(
       { error: "No tienes permiso para eliminar obsequios." },
       { status: 403 }
@@ -360,3 +362,7 @@ export async function DELETE(req: NextRequest) {
   guardarYRespaldar(db);
   return NextResponse.json({ ok: true });
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);
+export const DELETE = conSede(manejarDELETE);

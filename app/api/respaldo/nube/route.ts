@@ -9,13 +9,14 @@ import {
   syncObsequiosToR2,
   reconcileWithR2,
 } from "@/lib/r2";
+import { conSede } from "@/lib/almacen/rutas";
 
 /**
  * GET /api/respaldo/nube
  * - Sin ?list=1: devuelve estado local de sincronización (no bloquea si no hay internet).
  * - Con ?list=1: consulta la lista de respaldos disponibles en Cloudflare R2.
  */
-export async function GET(request: Request) {
+async function manejarGET(request: Request) {
   const auth = await requireAuth("gestionar_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const backups = await listCloudBackups();
+    const backups = await listCloudBackups({ esSuperadmin: auth.user.rol === "superadmin" });
     return NextResponse.json({ status, backups }, { status: 200 });
   } catch (error: any) {
     const status = getCloudBackupStatus();
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
  * Sincroniza la base de datos local con Cloudflare R2 si hay cambios pendientes (o force=true).
  * El respaldo automático corre en la sesión de cualquier rol; forzar o reconciliar es solo de administración.
  */
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth();
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -115,3 +116,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);

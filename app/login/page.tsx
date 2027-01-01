@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, User, Loader2, LogIn, Store } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import ElegirSede from "@/components/ElegirSede";
+import { normalizarListaSedes, type SedeResumida } from "@/lib/sedesCliente";
 
 interface CajaAbierta {
   nombre: string;
@@ -24,6 +26,8 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
   const [cajaAbierta, setCajaAbierta] = useState<CajaAbierta | null>(null);
+  // Usuario con varias sedes: el login responde elegirSede y se escoge antes de entrar
+  const [sedesParaElegir, setSedesParaElegir] = useState<{ sedes: SedeResumida[]; homeRoute: string } | null>(null);
   const router = useRouter();
   const { refreshUser } = useAuth();
 
@@ -54,9 +58,15 @@ export default function LoginPage() {
 
       if (res.ok) {
         const data = await res.json().catch(() => ({}));
-        await refreshUser();
-        router.push(data.homeRoute || "/mesas");
-        router.refresh();
+        if (data.elegirSede === true) {
+          setSedesParaElegir({
+            sedes: normalizarListaSedes(data.sedes),
+            homeRoute: data.homeRoute || "/mesas",
+          });
+          setCargando(false);
+          return;
+        }
+        await entrar(data.homeRoute || "/mesas");
       } else {
         const data = await res.json();
         setCajaAbierta(res.status === 409 && data.cajaAbierta ? data.cajaAbierta : null);
@@ -67,6 +77,12 @@ export default function LoginPage() {
       setError("Error de conexión. Inténtalo de nuevo.");
       setCargando(false);
     }
+  }
+
+  async function entrar(homeRoute: string) {
+    await refreshUser();
+    router.push(homeRoute);
+    router.refresh();
   }
 
   return (
@@ -87,7 +103,26 @@ export default function LoginPage() {
           </p>
         </div>
 
-        {cajaAbierta ? (
+        {sedesParaElegir ? (
+          <div className="space-y-5">
+            <ElegirSede
+              sedes={sedesParaElegir.sedes}
+              alElegir={() => entrar(sedesParaElegir.homeRoute)}
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                // La sesión ya existe sin sede: se cierra para volver a un login limpio
+                await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+                setSedesParaElegir(null);
+                setPassword("");
+              }}
+              className="w-full h-10 border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-zinc-200 text-xs font-semibold rounded-lg transition-colors"
+            >
+              Volver
+            </button>
+          </div>
+        ) : cajaAbierta ? (
           <div role="alertdialog" aria-labelledby="caja-abierta" className="space-y-5">
             <div className="space-y-1.5">
               <h2 id="caja-abierta" className="text-sm font-semibold text-zinc-100">

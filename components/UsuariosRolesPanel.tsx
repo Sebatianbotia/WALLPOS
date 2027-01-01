@@ -13,9 +13,21 @@ import {
   LogOut,
   RefreshCw,
   ChevronDown,
+  Building2,
 } from "lucide-react";
 import { RolUsuario, SesionUsuario, UsuarioPublico } from "@/types";
-import { ROLES_META } from "@/lib/roles";
+import { useAuth } from "@/components/AuthProvider";
+import {
+  ROLES_LISTA,
+  asignarSedesUsuario,
+  esSuperadmin,
+  metaRol,
+  obtenerMisSedes,
+  type SedeResumida,
+} from "@/lib/sedesCliente";
+
+/** El backend de sedes agrega `sedeIds` a cada usuario (aún no está en types/index.ts). */
+type UsuarioConSedes = UsuarioPublico & { sedeIds?: string[] };
 
 function tiempoRelativo(iso: string): string {
   const diffMin = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
@@ -27,7 +39,16 @@ function tiempoRelativo(iso: string): string {
 }
 
 export default function UsuariosRolesPanel() {
-  const [usuarios, setUsuarios] = useState<UsuarioPublico[]>([]);
+  const { user: yo, sedeActiva } = useAuth();
+  const soySuperadmin = esSuperadmin(yo?.rol);
+  // Roles que puedo ver y asignar: un admin no crea superadmins
+  const rolesVisibles = ROLES_LISTA.filter((r) => r !== "superadmin" || soySuperadmin);
+  const [usuarios, setUsuarios] = useState<UsuarioConSedes[]>([]);
+  // Sedes que puedo asignar (las mías; el superadmin, todas). Con una sola, nada cambia en pantalla.
+  const [sedesAsignables, setSedesAsignables] = useState<SedeResumida[]>([]);
+  const variasSedes = sedesAsignables.length > 1;
+  const [sedesNuevo, setSedesNuevo] = useState<string[]>([]);
+  const [guardandoSedes, setGuardandoSedes] = useState<string | null>(null);
   const [sesiones, setSesiones] = useState<SesionUsuario[]>([]);
   const [sesionActualId, setSesionActualId] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -67,6 +88,40 @@ export default function UsuariosRolesPanel() {
     cargarTodo();
   }, [cargarTodo]);
 
+  useEffect(() => {
+    let vivo = true;
+    obtenerMisSedes()
+      .then((r) => vivo && setSedesAsignables(r.sedes))
+      // Sin la ruta de sedes (una sola sede o backend viejo) la pantalla queda como antes
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  async function alternarSede(u: UsuarioConSedes, sedeId: string) {
+    const actuales = u.sedeIds || [];
+    const nuevas = actuales.includes(sedeId)
+      ? actuales.filter((id) => id !== sedeId)
+      : [...actuales, sedeId];
+    if (nuevas.length === 0) {
+      setError(`${u.nombre} debe quedar con al menos una sede.`);
+      return;
+    }
+    setError("");
+    setGuardandoSedes(u._id);
+    try {
+      // Solo las sedes que puedo asignar: las demás del usuario las conserva el servidor
+      const mias = new Set(sedesAsignables.map((s) => s._id));
+      await asignarSedesUsuario(u._id, mias.size ? nuevas.filter((id) => mias.has(id)) : nuevas);
+      await cargarTodo();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron guardar las sedes");
+    } finally {
+      setGuardandoSedes(null);
+    }
+  }
+
   async function crearUsuario(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -75,7 +130,16 @@ export default function UsuariosRolesPanel() {
       const res = await fetch("/api/usuarios", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nombre, username, password, rol }),
+        body: JSON.stringify({
+          nombre,
+          username,
+          password,
+          rol,
+          // Sin elegir: la sede en la que estoy trabajando
+          ...(variasSedes
+            ? { sedeIds: sedesNuevo.length ? sedesNuevo : sedeActiva ? [sedeActiva._id] : [] }
+            : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Error al crear usuario");
@@ -83,6 +147,7 @@ export default function UsuariosRolesPanel() {
       setUsername("");
       setPassword("");
       setRol("mesero");
+      setSedesNuevo([]);
       setFormAbierto(false);
       await cargarTodo();
     } catch (err: any) {
@@ -174,8 +239,8 @@ export default function UsuariosRolesPanel() {
     <div className="space-y-8">
       {/* Descripción de Roles */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-zinc-800/80 pb-6">
-        {(Object.keys(ROLES_META) as RolUsuario[]).map((r) => {
-          const meta = ROLES_META[r];
+        {rolesVisibles.map((r) => {
+          const meta = metaRol(r);
           return (
             <div key={r} className="space-y-1">
               <span
@@ -272,9 +337,46 @@ export default function UsuariosRolesPanel() {
                   <option value="cajero">Cajero</option>
                   <option value="cocina">Cocina / Bar</option>
                   <option value="admin">Administrador</option>
+                  {soySuperadmin && <option value="superadmin">Super admin</option>}
                 </select>
               </div>
             </div>
+
+            {variasSedes && (
+              <fieldset className="space-y-1.5">
+                <legend className="text-[11px] font-medium text-zinc-400 mb-1.5">
+                  Sedes donde trabaja{" "}
+                  <span className="text-zinc-600">
+                    (si no eliges, {sedeActiva?.nombre || "la sede actual"})
+                  </span>
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  {sedesAsignables.map((sd) => {
+                    const marcada = sedesNuevo.includes(sd._id);
+                    return (
+                      <button
+                        key={sd._id}
+                        type="button"
+                        aria-pressed={marcada}
+                        onClick={() =>
+                          setSedesNuevo((prev) =>
+                            marcada ? prev.filter((x) => x !== sd._id) : [...prev, sd._id]
+                          )
+                        }
+                        className={`h-8 px-3 rounded-lg border text-xs inline-flex items-center gap-1.5 ${
+                          marcada
+                            ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
+                            : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        {sd.nombre}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
 
             <div className="flex items-center justify-end gap-2">
               <button
@@ -318,23 +420,62 @@ export default function UsuariosRolesPanel() {
                 className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-zinc-100">{u.nombre}</span>
                     <span className="text-zinc-500 font-mono">@{u.username}</span>
+                    {esSuperadmin(u.rol) && (
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded border ${metaRol(u.rol).badgeClass}`}>
+                        {metaRol(u.rol).label}
+                      </span>
+                    )}
                     {!u.activo && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/30">
                         Inactivo
                       </span>
                     )}
                   </div>
+                  {variasSedes && (
+                    esSuperadmin(u.rol) ? (
+                      <p className="mt-1.5 text-[11px] text-zinc-500">Todas las sedes</p>
+                    ) : (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5" aria-label={`Sedes de ${u.nombre}`}>
+                        {sedesAsignables.map((sd) => {
+                          const tiene = (u.sedeIds || []).includes(sd._id);
+                          return (
+                            <button
+                              key={sd._id}
+                              type="button"
+                              aria-pressed={tiene}
+                              disabled={guardandoSedes === u._id}
+                              onClick={() => alternarSede(u, sd._id)}
+                              title={tiene ? `Quitar de ${sd.nombre}` : `Agregar a ${sd.nombre}`}
+                              className={`h-7 px-2 rounded-md border text-[11px] inline-flex items-center gap-1 disabled:opacity-50 ${
+                                tiene
+                                  ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-200"
+                                  : "border-zinc-800 text-zinc-500 hover:text-zinc-300"
+                              }`}
+                            >
+                              <Building2 className="w-3 h-3" />
+                              {sd.nombre}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">
                   <select
                     value={u.rol}
+                    // Un admin no puede cambiar el rol del dueño
+                    disabled={esSuperadmin(u.rol) && !soySuperadmin}
                     onChange={(e) => cambiarRol(u._id, e.target.value as RolUsuario)}
-                    className="h-8 bg-zinc-950 border border-zinc-800 rounded-lg px-2 text-xs text-zinc-200"
+                    className="h-8 bg-zinc-950 border border-zinc-800 rounded-lg px-2 text-xs text-zinc-200 disabled:opacity-60"
                   >
+                    {(soySuperadmin || esSuperadmin(u.rol)) && (
+                      <option value="superadmin">Super admin</option>
+                    )}
                     <option value="admin">Administrador</option>
                     <option value="cajero">Cajero</option>
                     <option value="mesero">Mesero</option>
@@ -412,7 +553,7 @@ export default function UsuariosRolesPanel() {
           <div className="divide-y divide-zinc-800/70">
             {sesiones.map((s) => {
               const esActual = sesionActualId === s._id;
-              const roleMeta = ROLES_META[s.rol];
+              const roleMeta = metaRol(s.rol);
               return (
                 <div
                   key={s._id}

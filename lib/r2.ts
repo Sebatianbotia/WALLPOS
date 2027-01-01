@@ -28,6 +28,19 @@ import {
   leerObsequiosCrudo,
 } from "@/lib/obsequiosStore";
 import { CloudBackupFile, CloudBackupStatus, DbSchema } from "@/types";
+import {
+  SEDE_GLOBAL,
+  SEDE_POR_DEFECTO,
+  enSede,
+  estadoPersistencia,
+  listarSedes,
+  mensajeRechazados,
+  rolDelContexto,
+  sedeActual,
+  usaBaseDeDatos,
+  versionDatos,
+  type EstadoPersistencia,
+} from "@/lib/almacen";
 
 const LATEST_KEY = "backups/database-latest.json";
 const HISTORY_PREFIX = "backups/historial/";
@@ -222,8 +235,9 @@ function getDailySnapshotKey(date = new Date()): string {
   return `${HISTORY_PREFIX}database-${stamp}.json`;
 }
 
-export function getCloudBackupStatus(): CloudBackupStatus {
+export function getCloudBackupStatus(): CloudBackupStatus & { almacen?: EstadoPersistencia } {
   const configured = isR2Configured();
+  if (usaBaseDeDatos()) return estadoConBaseDeDatos(configured);
   const syncState = getSyncState();
   const hash = huellaActual();
   const estadoObsequios = leerEstadoNube();
@@ -309,6 +323,9 @@ export async function syncBackupToR2(options?: {
       message: "El respaldo en la nube (R2) no está configurado.",
     };
   }
+
+  // Con PostgreSQL los datos ya están a salvo en la base: solo se deja la copia del día
+  if (usaBaseDeDatos()) return exportarCopiaSede(cfg, sedeActual(), Boolean(options?.force));
 
   // Un equipo que nunca leyó la nube (ej. disco recién borrado) no puede subir a ciegas:
   // reemplazaría el respaldo real por una base vacía. Primero se combina con lo remoto.
@@ -418,7 +435,22 @@ export async function syncBackupToR2(options?: {
   }
 }
 
-export async function listCloudBackups(): Promise<CloudBackupFile[]> {
+/** Quién pide el respaldo: de eso depende si ve los respaldos de antes de la base de datos. */
+export interface OpcionesRespaldoNube {
+  esSuperadmin?: boolean;
+}
+
+/**
+ * Los respaldos de antes de la base de datos (backups/database-latest.json y el historial
+ * viejo) son la base completa de la sede principal: con PostgreSQL solo el superadmin los ve
+ * y solo se pueden restaurar sobre la sede principal. Con el archivo JSON son los de siempre.
+ */
+function puedeUsarRespaldosViejos(opciones: OpcionesRespaldoNube): boolean {
+  if (!usaBaseDeDatos()) return true;
+  return Boolean(opciones.esSuperadmin) && sedeActual() === SEDE_POR_DEFECTO;
+}
+
+export async function listCloudBackups(opciones: OpcionesRespaldoNube = {}): Promise<CloudBackupFile[]> {
   const cfg = getR2Config();
   if (!cfg) {
     throw new Error("El respaldo en la nube (R2) no está configurado.");
@@ -435,25 +467,28 @@ export async function listCloudBackups(): Promise<CloudBackupFile[]> {
       { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
     );
 
-    const files: CloudBackupFile[] = [];
-    for (const item of listed.Contents || []) {
+    const files: CloudBackupFile[] = usaBaseDeDatos() ? await listarCopiasSede(client, cfg) : [];
+    const viejos = puedeUsarRespaldosViejos(opciones);
+    for (const item of viejos ? listed.Contents || [] : []) {
       const key = item.Key || "";
       if (!ALLOWED_BACKUP_KEY_REGEX.test(key)) continue;
 
       const isLatest = key === LATEST_KEY;
       const dateMatch = key.match(/database-(\d{4}-\d{2}-\d{2})\.json$/);
-      const label = isLatest
-        ? "Último respaldo automático (más reciente)"
-        : dateMatch
-          ? `Copia del día ${dateMatch[1]}`
-          : key;
+      const label = usaBaseDeDatos()
+        ? `Respaldo anterior a la base de datos${dateMatch ? ` (${dateMatch[1]})` : " (último)"}`
+        : isLatest
+          ? "Último respaldo automático (más reciente)"
+          : dateMatch
+            ? `Copia del día ${dateMatch[1]}`
+            : key;
 
       files.push({
         key,
         label,
         lastModified: item.LastModified ? item.LastModified.toISOString() : "",
         sizeBytes: item.Size || 0,
-        esReciente: isLatest,
+        esReciente: isLatest && !usaBaseDeDatos(),
       });
     }
 
@@ -471,7 +506,7 @@ export async function listCloudBackups(): Promise<CloudBackupFile[]> {
   }
 }
 
-export async function restoreBackupFromR2(key: string): Promise<{
+export async function restoreBackupFromR2(key: string, opciones: OpcionesRespaldoNube = {}): Promise<{
   restored: DbSchema;
   resumen: {
     productos: number;
@@ -486,7 +521,13 @@ export async function restoreBackupFromR2(key: string): Promise<{
     throw new Error("El respaldo en la nube (R2) no está configurado.");
   }
 
-  if (typeof key !== "string" || !ALLOWED_BACKUP_KEY_REGEX.test(key)) {
+  const conBase = usaBaseDeDatos();
+  // Con PostgreSQL solo se restauran copias de la sede activa o respaldos de antes (migración)
+  const claveValida =
+    typeof key === "string" &&
+    ((ALLOWED_BACKUP_KEY_REGEX.test(key) && puedeUsarRespaldosViejos(opciones)) ||
+      (conBase && claveCopiaSedeValida(sedeActual()).test(key)));
+  if (!claveValida) {
     throw new Error("Identificador de respaldo en la nube inválido.");
   }
 
@@ -514,6 +555,25 @@ export async function restoreBackupFromR2(key: string): Promise<{
     const parsed = JSON.parse(text);
     // restoreDb valida esquema, protege contra prototype pollution y guarda database.bak.json
     const restored = restoreDb(parsed);
+
+    if (conBase) {
+      // La copia de la sede trae sus obsequios; un respaldo de antes no, y se dejan como están
+      const obsequios = parsed?.obsequios;
+      if (obsequios && typeof obsequios === "object" && Array.isArray(obsequios.registros)) {
+        guardarObsequios(combinarObsequios({ productosObsequio: [], registros: [], ultimoConsecutivo: 0 }, JSON.stringify(obsequios)));
+      }
+      updateSyncState({ lastBackupKey: key, lastError: null });
+      return {
+        restored,
+        resumen: {
+          productos: restored.productos.length,
+          ventas: restored.ventas.length,
+          gruposAcompanantes: restored.gruposAcompanantes.length,
+          movimientosCaja: restored.movimientosCaja?.length || 0,
+          mesas: restored.mesas.length,
+        },
+      };
+    }
 
     const { hash } = baseParaRespaldo();
     updateSyncState({
@@ -568,6 +628,16 @@ export async function reconcileWithR2(): Promise<{
       pushed: false,
       status: getCloudBackupStatus(),
       message: "El respaldo en la nube (R2) no está configurado.",
+    };
+  }
+
+  if (usaBaseDeDatos()) {
+    return {
+      synced: true,
+      pulled: false,
+      pushed: false,
+      status: getCloudBackupStatus(),
+      message: "Los datos se guardan en la base de datos: no hace falta combinarlos con la nube.",
     };
   }
 
@@ -750,6 +820,8 @@ const OBSEQUIOS_HISTORY_PREFIX = "backups/obsequios-historial/";
  * Devuelve false si quedó pendiente.
  */
 export async function syncObsequiosToR2(): Promise<boolean> {
+  // Con PostgreSQL los obsequios viajan dentro de la copia diaria de cada sede
+  if (usaBaseDeDatos()) return true;
   const cfg = getR2Config();
   if (!cfg || enCurso.obsequios) return false;
   enCurso.obsequios = true;
@@ -804,4 +876,195 @@ export async function syncObsequiosToR2(): Promise<boolean> {
   } finally {
     enCurso.obsequios = false;
   }
+}
+
+// ---------- Motor PostgreSQL: copia diaria comprimida por sede ----------
+
+const PREFIJO_SEDES = "backups/sedes/";
+/** La base ya guarda cada cambio: la copia en R2 es un seguro, basta con una cada 6 horas. */
+const COPIA_SEDE_CADA_MS = 6 * 60 * 60_000;
+
+const escaparRegex = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function claveCopiaSedeValida(sedeId: string): RegExp {
+  return new RegExp(`^${escaparRegex(PREFIJO_SEDES + sedeId)}/database-\\d{4}-\\d{2}-\\d{2}\\.json$`);
+}
+
+function claveCopiaSede(sedeId: string, date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${PREFIJO_SEDES}${sedeId}/database-${stamp}.json`;
+}
+
+declare global {
+  var __wallposCopiasSede:
+    | Map<string, { clave: string; version: string; at: number; error: string | null }>
+    | undefined;
+}
+const copiasSede = (globalThis.__wallposCopiasSede ??= new Map());
+
+/**
+ * Lo que un admin ve del estado de la base: solo los documentos apartados y el error de guardado
+ * de SU sede (los de otras sedes o los globales no le tocan ni los puede arreglar). El superadmin
+ * (o una tarea interna sin petición) ve todo.
+ */
+function estadoParaQuienPregunta(almacen: EstadoPersistencia, sede: string | null): EstadoPersistencia {
+  const rol = rolDelContexto();
+  if (!rol || rol === "superadmin") return almacen;
+  const rechazados = almacen.rechazados.filter((r) => r.sede === sede);
+  const errorDeCola = almacen.ultimoError && almacen.fallosSeguidos > 0 ? almacen.ultimoError : null;
+  const colaMia = errorDeCola !== null && sede !== null && almacen.ultimoErrorSedes.includes(sede);
+  const ultimoError = colaMia ? errorDeCola : mensajeRechazados(rechazados);
+  return {
+    ...almacen,
+    rechazados,
+    ultimoError,
+    ultimoErrorAt: ultimoError ? (colaMia ? almacen.ultimoErrorAt : (rechazados.at(-1)?.at ?? null)) : null,
+    ultimoErrorSedes: ultimoError && sede ? [sede] : [],
+  };
+}
+
+function estadoConBaseDeDatos(configured: boolean): CloudBackupStatus & { almacen: EstadoPersistencia } {
+  let sede: string | null = null;
+  try {
+    sede = sedeActual();
+  } catch {
+    // Sin sede definida: se informa solo el estado de la base
+  }
+  const almacen = estadoParaQuienPregunta(estadoPersistencia(), sede);
+  const copia = sede ? copiasSede.get(sede) : undefined;
+  return {
+    configured,
+    // Pendiente = cambios que aún no llegan a la base de datos
+    pendingSync: almacen.pendientes > 0,
+    lastModifiedAt: getSyncState().lastModifiedAt,
+    lastSyncedAt: almacen.ultimoGuardadoAt,
+    lastBackupKey: copia?.clave ?? null,
+    lastError: almacen.ultimoError || copia?.error || null,
+    almacen,
+  };
+}
+
+const versionCopia = (sedeId: string) => `${versionDatos(sedeId)}|${versionDatos(SEDE_GLOBAL)}`;
+
+/** Sube la copia del día de una sede si cambió y pasaron 6 h desde la anterior (o si force). */
+async function exportarCopiaSede(
+  cfg: R2Config,
+  sedeId: string,
+  force: boolean
+): Promise<{ synced: boolean; skipped?: boolean; offline?: boolean; status: CloudBackupStatus; message: string }> {
+  const previa = copiasSede.get(sedeId);
+  const version = versionCopia(sedeId);
+  const ahora = Date.now();
+  if (
+    !force &&
+    previa &&
+    (previa.version === version || ahora - previa.at < COPIA_SEDE_CADA_MS)
+  ) {
+    return {
+      synced: false,
+      skipped: true,
+      status: getCloudBackupStatus(),
+      message: "La copia del día ya está al día.",
+    };
+  }
+  const llave = `sede:${sedeId}`;
+  if (enCurso.db) {
+    return { synced: false, skipped: true, status: getCloudBackupStatus(), message: "Ya hay una copia en curso." };
+  }
+  enCurso.db = true;
+  try {
+    const json = enSede(sedeId, () =>
+      JSON.stringify({
+        ...readDb(),
+        obsequios: leerObsequios(),
+        sede: listarSedes().find((s) => s._id === sedeId) ?? { _id: sedeId },
+        exportadoAt: new Date(ahora).toISOString(),
+      })
+    );
+    if (Buffer.byteLength(json, "utf-8") > MAX_BACKUP_BYTES) {
+      throw new Error("El tamaño de la base de datos excede el límite permitido.");
+    }
+    // La huella no incluye la fecha de exportación: así se reconoce una copia idéntica
+    const huella = crypto
+      .createHash("sha256")
+      .update(json.replace(/,"exportadoAt":"[^"]*"}$/, "}"), "utf-8")
+      .digest("hex");
+    const Key = claveCopiaSede(sedeId);
+    const client = createR2Client(cfg);
+
+    if (!force && !previa) {
+      // Recién arrancado: si la copia de hoy ya es idéntica no se vuelve a subir
+      try {
+        const head = await client.send(new HeadObjectCommand({ Bucket: cfg.bucketName, Key }), {
+          abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS),
+        });
+        if (head.Metadata?.sha256 === huella) {
+          copiasSede.set(sedeId, { clave: Key, version, at: ahora, error: null });
+          return { synced: true, skipped: true, status: getCloudBackupStatus(), message: "La copia del día ya está al día." };
+        }
+      } catch {
+        // No existe todavía (o no se pudo consultar): se sube
+      }
+    }
+
+    await client.send(
+      new PutObjectCommand({
+        Bucket: cfg.bucketName,
+        Key,
+        ...contenidoComprimido(json),
+        Metadata: { sha256: huella, syncedat: new Date(ahora).toISOString(), sede: sedeId },
+      }),
+      { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
+    );
+    copiasSede.set(sedeId, { clave: Key, version, at: ahora, error: null });
+    await cleanupOldSnapshots(client, cfg.bucketName, `${PREFIJO_SEDES}${sedeId}/`, claveCopiaSedeValida(sedeId));
+    return { synced: true, status: getCloudBackupStatus(), message: "Copia del día guardada en Cloudflare R2." };
+  } catch (err) {
+    const safeMsg = (err as Error)?.message?.includes("excede") ? (err as Error).message : sanitizeR2Error(err);
+    const actual = copiasSede.get(sedeId);
+    copiasSede.set(sedeId, {
+      clave: actual?.clave ?? "",
+      version: actual?.version ?? "",
+      // Se reintenta en la próxima revisión, sin esperar 6 h
+      at: 0,
+      error: `Copia diaria: ${safeMsg}`,
+    });
+    console.warn(`[r2] No se pudo subir la copia de ${llave}: ${safeMsg}`);
+    const isOffline = safeMsg.includes("Sin conexión") || safeMsg.includes("contactar con la nube");
+    return { synced: false, offline: isOffline, status: getCloudBackupStatus(), message: safeMsg };
+  } finally {
+    enCurso.db = false;
+  }
+}
+
+/** Revisa todas las sedes y sube la copia del día de las que cambiaron. Solo motor PostgreSQL. */
+export async function exportarCopiasDiarias(): Promise<void> {
+  const cfg = getR2Config();
+  if (!cfg || !usaBaseDeDatos()) return;
+  for (const s of listarSedes()) {
+    await exportarCopiaSede(cfg, s._id, false);
+  }
+}
+
+async function listarCopiasSede(client: S3Client, cfg: R2Config): Promise<CloudBackupFile[]> {
+  const sedeId = sedeActual();
+  const valida = claveCopiaSedeValida(sedeId);
+  const listed = await client.send(
+    new ListObjectsV2Command({ Bucket: cfg.bucketName, Prefix: `${PREFIJO_SEDES}${sedeId}/`, MaxKeys: 50 }),
+    { abortSignal: AbortSignal.timeout(R2_TIMEOUT_MS) }
+  );
+  const nombre = listarSedes().find((s) => s._id === sedeId)?.nombre || sedeId;
+  return (listed.Contents || [])
+    .filter((o) => o.Key && valida.test(o.Key))
+    .map((o) => {
+      const fecha = o.Key!.match(/database-(\d{4}-\d{2}-\d{2})\.json$/)?.[1];
+      return {
+        key: o.Key!,
+        label: `Copia del día ${fecha} · ${nombre}`,
+        lastModified: o.LastModified ? o.LastModified.toISOString() : "",
+        sizeBytes: o.Size || 0,
+        esReciente: false,
+      };
+    });
 }

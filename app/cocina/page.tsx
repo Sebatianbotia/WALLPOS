@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { AreaPreparacion, EstadoCocinaItem, OrdenMesa } from "@/types";
 import { useAuth } from "@/components/AuthProvider";
+import { esAdministrador } from "@/lib/sedesCliente";
 import Link from "next/link";
 
 function minutosDesde(iso: string): number {
@@ -91,7 +92,7 @@ export default function CocinaKDSPage() {
               Actualmente el restaurante opera en flujo directo (Toma de pedido → Imprimir comanda → Cerrar mesa).
             </p>
           </div>
-          {user?.rol === "admin" && (
+          {esAdministrador(user?.rol) && (
             <Link
               href="/configuracion"
               className="inline-flex items-center justify-center h-9 px-4 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold"

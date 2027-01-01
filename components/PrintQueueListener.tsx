@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { rolParaImpresion } from "@/lib/sedesCliente";
 import {
   obtenerConfiguracionComanda,
   imprimirTrabajoDeCola,
@@ -36,7 +37,8 @@ export default function PrintQueueListener() {
   const [fallidos, setFallidos] = useState<TrabajoFallido[]>([]);
 
   useEffect(() => {
-    const rol = user?.rol;
+    // El superadmin imprime como el admin
+    const rol = rolParaImpresion(user?.rol);
     if (rol !== "cajero" && rol !== "admin") return;
     let activo = true;
     let procesando = false;

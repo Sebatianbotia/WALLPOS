@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { readDb, writeDb, CONFIG_RESTAURANTE_DEFECTO } from "@/lib/localdb";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET() {
+async function manejarGET() {
   const auth = await requireAuth();
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -13,7 +14,7 @@ export async function GET() {
   );
 }
 
-export async function PUT(request: Request) {
+async function manejarPUT(request: Request) {
   const auth = await requireAuth("gestionar_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -61,3 +62,6 @@ export async function PUT(request: Request) {
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const PUT = conSede(manejarPUT);

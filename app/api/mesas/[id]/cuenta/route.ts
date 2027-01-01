@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { mesasService } from "@/services/mesas.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function POST(
+async function manejarPOST(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -20,3 +21,5 @@ export async function POST(
     );
   }
 }
+
+export const POST = conSede(manejarPOST);

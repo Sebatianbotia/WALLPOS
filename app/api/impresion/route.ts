@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { esAdministrador } from "@/lib/roles";
 import { requireAuth } from "@/lib/auth-server";
 import { getActiveCajaSession } from "@/lib/cajaSesion";
 import { leerDbCompartida } from "@/lib/localdb";
-import { printEmitter } from "@/lib/printEmitter";
+import { avisarNuevoTrabajo } from "@/lib/printEmitter";
+import { sedeActualSiHay } from "@/lib/almacen";
 import { esTipoTrabajo, printQueue, resumirTrabajo } from "@/lib/printQueue";
+import { conSede } from "@/lib/almacen/rutas";
 
 /** GET /api/impresion → Resumen de los trabajos (sin su contenido). */
-export async function GET(req: NextRequest) {
+async function manejarGET(req: NextRequest) {
   const auth = await requireAuth();
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -16,7 +19,7 @@ export async function GET(req: NextRequest) {
 }
 
 /** POST /api/impresion → Agrega una comanda a la cola. */
-export async function POST(req: NextRequest) {
+async function manejarPOST(req: NextRequest) {
   const auth = await requireAuth();
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -36,7 +39,7 @@ export async function POST(req: NextRequest) {
       payload,
       creadoPor: typeof creadoPor === "string" ? creadoPor : auth.user.nombre,
     });
-    printEmitter.emit("nuevo_trabajo", nuevo.id);
+    avisarNuevoTrabajo(nuevo.id, sedeActualSiHay());
 
     return NextResponse.json({ trabajo: resumirTrabajo(nuevo) }, { status: 201 });
   } catch (error) {
@@ -54,7 +57,7 @@ export async function POST(req: NextRequest) {
  * - resultado: informa si el trabajo se imprimió o falló.
  * - reintentar / descartar: resuelve un trabajo fallido.
  */
-export async function PATCH(req: NextRequest) {
+async function manejarPATCH(req: NextRequest) {
   const auth = await requireAuth();
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -87,7 +90,9 @@ export async function PATCH(req: NextRequest) {
     }
 
     const rolImpresion = leerDbCompartida().configuracionComanda?.rolImpresionComanda || "cajero";
-    const tieneRol = auth.user.rol === rolImpresion;
+    // El superadmin imprime donde imprime el administrador
+    const rolUsuario = auth.user.rol === "superadmin" ? "admin" : auth.user.rol;
+    const tieneRol = rolUsuario === rolImpresion;
 
     if (accion === "reclamar") {
       const cajaActiva = rolImpresion === "cajero" ? getActiveCajaSession() : null;
@@ -99,7 +104,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (accion === "reintentar" || accion === "descartar") {
-      if (!tieneRol && auth.user.rol !== "admin") {
+      if (!tieneRol && !esAdministrador(auth.user.rol)) {
         return NextResponse.json(
           { error: "No tienes permisos suficientes para realizar esta acción." },
           { status: 403 }
@@ -109,7 +114,7 @@ export async function PATCH(req: NextRequest) {
       if (!trabajo) {
         return NextResponse.json({ error: "Trabajo no encontrado" }, { status: 404 });
       }
-      if (accion === "reintentar") printEmitter.emit("nuevo_trabajo", trabajo.id);
+      if (accion === "reintentar") avisarNuevoTrabajo(trabajo.id, sedeActualSiHay());
       return NextResponse.json({ trabajo: resumirTrabajo(trabajo) });
     }
 
@@ -122,3 +127,7 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);
+export const PATCH = conSede(manejarPATCH);

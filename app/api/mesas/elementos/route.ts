@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { mesasService } from "@/services/mesas.service";
 import { TipoElementoPlano } from "@/types";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("gestionar_mesas_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
   }
 }
 
-export async function PATCH(request: Request) {
+async function manejarPATCH(request: Request) {
   const auth = await requireAuth("gestionar_mesas_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -53,7 +54,7 @@ export async function PATCH(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+async function manejarDELETE(request: Request) {
   const auth = await requireAuth("gestionar_mesas_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -75,3 +76,7 @@ export async function DELETE(request: Request) {
     );
   }
 }
+
+export const POST = conSede(manejarPOST);
+export const PATCH = conSede(manejarPATCH);
+export const DELETE = conSede(manejarDELETE);

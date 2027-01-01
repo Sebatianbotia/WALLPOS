@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { generarPresignedUrlSubida, isR2Configured } from "@/lib/r2";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("ver_ventas");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -36,3 +37,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = conSede(manejarPOST);

@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { categoriasService } from "@/services/categorias.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET() {
+async function manejarGET() {
   try {
     const categorias = categoriasService.obtenerTodas();
     return NextResponse.json(categorias, { status: 200 });
@@ -12,7 +13,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("editar_menu");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -31,3 +32,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);

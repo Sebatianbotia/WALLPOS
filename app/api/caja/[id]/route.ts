@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { cajaService } from "@/services/caja.service";
+import { conSede } from "@/lib/almacen/rutas";
 
 // DELETE /api/caja/[id] → Elimina un movimiento manual de caja
-export async function DELETE(
+async function manejarDELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -32,3 +33,5 @@ export async function DELETE(
     return NextResponse.json({ error: msg }, { status });
   }
 }
+
+export const DELETE = conSede(manejarDELETE);

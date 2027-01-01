@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
-import { ventasService } from "@/services/ventas.service";
+import { ErrorVenta, ventasService } from "@/services/ventas.service";
 import { PeriodoFiltro, MetodoPago, TipoServicio, PagoParcial } from "@/types";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET(request: Request) {
+async function manejarGET(request: Request) {
   const auth = await requireAuth("ver_ventas");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("cobrar_orden");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -89,10 +90,14 @@ export async function POST(request: Request) {
 
     return NextResponse.json(nuevaVenta, { status: 201 });
   } catch (error: any) {
-    console.error("[POST /api/ventas]", error);
+    const esDelCliente = error instanceof ErrorVenta;
+    if (!esDelCliente) console.error("[POST /api/ventas]", error);
     return NextResponse.json(
       { error: error?.message || "Error al registrar la venta." },
-      { status: 500 }
+      { status: esDelCliente ? 400 : 500 }
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);

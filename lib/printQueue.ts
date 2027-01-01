@@ -1,8 +1,9 @@
 import fs from "fs";
-import os from "os";
-import path from "path";
 import crypto from "crypto";
 import { escribirArchivoAtomico } from "@/lib/jsonStore";
+import { rutaArchivoDatos } from "@/lib/almacen/motorJson";
+import { guardarCambios, leerDocumentos, sedeActual, usaBaseDeDatos } from "@/lib/almacen";
+import { cortarTexto } from "@/lib/texto";
 
 export type TipoTrabajoImpresion = "comanda_orden" | "comanda_venta" | "comanda_obsequio";
 
@@ -44,17 +45,15 @@ export function esTipoTrabajo(tipo: unknown): tipo is TipoTrabajoImpresion {
   return TIPOS.includes(tipo as TipoTrabajoImpresion);
 }
 
+/** Con PostgreSQL cada trabajo es un documento de la colección "colaImpresion" de la sede. */
+const COLECCION = "colaImpresion";
+
 function getQueuePath(): string {
-  const customDir = process.env.WALLPOS_DB_DIR?.trim();
-  const appDataPath = process.env.APPDATA || process.env.LOCALAPPDATA || os.tmpdir();
-  const dbDir = customDir || path.join(appDataPath, "gestion-mesas-db");
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
-  }
-  return path.join(dbDir, "print-queue.json");
+  return rutaArchivoDatos("print-queue.json");
 }
 
 function leer(): TrabajoImpresion[] {
+  if (usaBaseDeDatos()) return leerDocumentos<TrabajoImpresion>(sedeActual(), COLECCION);
   const filePath = getQueuePath();
   if (!fs.existsSync(filePath)) return [];
   const texto = fs.readFileSync(filePath, "utf-8");
@@ -71,6 +70,17 @@ function guardar(items: TrabajoImpresion[]): void {
   const esFinal = (t: TrabajoImpresion) => t.estado === "impreso" || t.estado === "descartado";
   let sobrantes = items.filter(esFinal).length - MAX_FINALIZADOS;
   const recortados = items.filter((t) => !(esFinal(t) && sobrantes-- > 0));
+  if (usaBaseDeDatos()) {
+    // La memoria se actualiza en el acto: el reclamo sigue siendo síncrono y sin duplicados
+    guardarCambios([
+      {
+        sede: sedeActual(),
+        coleccion: COLECCION,
+        documentos: recortados.map((t) => ({ id: t.id, datos: t })),
+      },
+    ]);
+    return;
+  }
   escribirArchivoAtomico(getQueuePath(), JSON.stringify(recortados, null, 2));
 }
 
@@ -177,7 +187,7 @@ export const printQueue = {
       t.impresoEn = new Date(ahora).toISOString();
       t.error = undefined;
     } else {
-      t.error = resultado.error?.slice(0, 200) || "La impresora no respondió.";
+      t.error = (resultado.error && cortarTexto(resultado.error, 200)) || "La impresora no respondió.";
       if (resultado.incierto || (t.intentos || 0) >= MAX_INTENTOS) {
         t.estado = "error";
       } else {

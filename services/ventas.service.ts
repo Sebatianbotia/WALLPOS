@@ -23,6 +23,11 @@ const METODOS_VALIDOS: MetodoPago[] = [
   "otro",
 ];
 
+/** Error de datos de la venta que el cliente debe corregir (la ruta responde 400). */
+export class ErrorVenta extends Error {
+  status = 400;
+}
+
 export const ventasService = {
   obtenerTodas(filtros?: FiltrosVentas): { ventas: Venta[]; metricas: MetricasVentas } {
     const db = readDb();
@@ -112,9 +117,14 @@ export const ventasService = {
       }
       const cantidad = Math.floor(cantidadRaw);
 
-      const productoCatalogo = item.idProducto && !datos.respetarPrecios
+      // Venta directa: el precio sale SIEMPRE del producto de la sede activa. Al cobrar una
+      // orden (respetarPrecios) se cobra lo que quedó en la orden, aunque el menú cambiara.
+      const productoCatalogo = !datos.respetarPrecios
         ? db.productos.find((p) => p._id === item.idProducto)
         : undefined;
+      if (!datos.respetarPrecios && !productoCatalogo) {
+        throw new ErrorVenta("Ese producto no existe en esta sede; recarga el menú.");
+      }
 
       const precioRaw = productoCatalogo ? Number(productoCatalogo.precio) : Number(item.precioUnitario);
       if (!Number.isFinite(precioRaw) || precioRaw < 0) {

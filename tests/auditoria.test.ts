@@ -9,10 +9,27 @@ process.env.WALLPOS_DB_DIR = dir;
 
 import { mesasService } from "../services/mesas.service";
 import { ordenesService } from "../services/ordenes.service";
-import { readDb } from "../lib/localdb";
+import { readDb, writeDb } from "../lib/localdb";
 import { Autor, describirEquipo } from "../lib/auditoria";
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+// El precio de cada ítem sale del producto de la sede: los productos de la prueba existen
+function sembrarProductos(lista: { _id: string; nombre: string; precio: number }[]) {
+  const db = readDb();
+  db.productos = [
+    ...db.productos.filter((p) => !lista.some((x) => x._id === p._id)),
+    ...lista.map((p) => ({ ...p, disponible: true, areaPreparacion: "cocina" as const, createdAt: "" })),
+  ];
+  writeDb(db);
+}
+
+test.before(() =>
+  sembrarProductos([
+    { _id: "p6", nombre: "Picada x6", precio: 90000 },
+    { _id: "cc", nombre: "CocaCola", precio: 15000 },
+  ])
+);
 
 const kate: Autor = { por: "Kate", rol: "mesero", equipo: "Android Chrome · sesión ab12" };
 const anuar: Autor = { por: "Anuar", rol: "cajero", equipo: "Android Chrome · sesión cd34" };

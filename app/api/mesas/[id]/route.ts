@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth-server";
 import { mesasService } from "@/services/mesas.service";
 import { ordenesService } from "@/services/ordenes.service";
 import { leerDbCompartida } from "@/lib/localdb";
+import { conSede } from "@/lib/almacen/rutas";
 
 const DOCE_HORAS = 12 * 60 * 60 * 1000;
 
@@ -16,7 +17,7 @@ function anuladasRecientes(mesaId: string) {
     .map((o) => ({ codigo: o.codigo, cambios: o.cambios || [] }));
 }
 
-export async function GET(
+async function manejarGET(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -50,7 +51,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+async function manejarPATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -73,7 +74,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function manejarDELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -94,3 +95,7 @@ export async function DELETE(
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const PATCH = conSede(manejarPATCH);
+export const DELETE = conSede(manejarDELETE);

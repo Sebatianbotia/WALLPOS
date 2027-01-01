@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { mesasService } from "@/services/mesas.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET() {
+async function manejarGET() {
   try {
     const mapa = mesasService.obtenerMapa();
     return NextResponse.json(mapa, { status: 200 });
@@ -15,7 +16,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("gestionar_mesas_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -35,3 +36,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);

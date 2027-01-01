@@ -1,4 +1,16 @@
-export type RolUsuario = "admin" | "cajero" | "mesero" | "cocina";
+/** superadmin = el dueño: todo lo del admin en todas las sedes, y gestión de sedes. */
+export type RolUsuario = "superadmin" | "admin" | "cajero" | "mesero" | "cocina";
+
+/** Local del restaurante. Cada sede tiene su propio menú, mesas, caja y ventas. */
+export interface Sede {
+  _id: string;
+  nombre: string;
+  direccion?: string;
+  telefono?: string;
+  nit?: string;
+  activa: boolean;
+  creadaAt: string;
+}
 
 export interface Usuario {
   _id: string;
@@ -9,6 +21,11 @@ export interface Usuario {
   activo: boolean;
   puedeEntregarObsequios?: boolean;
   creadoEn: string;
+  /**
+   * Sedes donde trabaja (el rol es el mismo en todas). El superadmin entra a todas sin
+   * importar esta lista. Sin lista (datos de antes de las sedes) vale solo si hay una sede.
+   */
+  sedeIds?: string[];
 }
 
 export type UsuarioPublico = Omit<Usuario, "passwordHash">;
@@ -23,6 +40,8 @@ export interface SesionUsuario {
   creadaAt: string;
   ultimoAcceso: string;
   activa: boolean;
+  /** Sede en la que trabaja esta sesión. null = todavía no la elige (tiene varias). */
+  sedeId?: string | null;
 }
 
 export interface GrupoAcompanante {
@@ -354,6 +373,11 @@ export interface CloudBackupStatus {
   lastSyncedAt: string | null;
   lastBackupKey: string | null;
   lastError: string | null;
+  /** Solo con base de datos: estado del guardado (un admin ve solo lo de su sede). */
+  almacen?: {
+    ultimoError: string | null;
+    rechazados: { sede: string; coleccion: string; id: string; mensaje: string; at: string }[];
+  };
 }
 
 export interface ProductoObsequio {

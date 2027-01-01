@@ -182,6 +182,8 @@ test("Las zonas y mesas eliminadas no reaparecen al reiniciar, y los códigos no
   db.mesas = db.mesas.filter((m) => m.zonaId === "zona-salon");
   db.gruposAcompanantes = [];
   db.ventas = [{ _id: "v100", codigo: "VTA-0100", total: 1, items: [] } as any];
+  // El precio de la venta sale del producto de la sede
+  db.productos = [{ _id: "x", nombre: "Pizza", precio: 1, disponible: true, areaPreparacion: "cocina" }];
   writeDb(db);
   await syncBackupToR2();
 

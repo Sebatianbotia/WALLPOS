@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { categoriasService } from "@/services/categorias.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function PATCH(
+async function manejarPATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -25,7 +26,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function manejarDELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -46,3 +47,6 @@ export async function DELETE(
     );
   }
 }
+
+export const PATCH = conSede(manejarPATCH);
+export const DELETE = conSede(manejarDELETE);

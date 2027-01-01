@@ -29,6 +29,7 @@ import {
 } from "@/types";
 import { formatearMoneda, formatearFechaHora } from "@/lib/formatters";
 import { useAuth } from "@/components/AuthProvider";
+import { rolParaImpresion } from "@/lib/sedesCliente";
 import {
   obtenerConfiguracionComanda,
   imprimirComandaObsequio,
@@ -186,7 +187,7 @@ export default function PaginaObsequios() {
   async function imprimirRegistroObsequio(reg: RegistroObsequio) {
     const cfg = await obtenerConfiguracionComanda();
     const rolImpresion = cfg.rolImpresionComanda || "cajero";
-    if (user?.rol && user.rol !== rolImpresion) {
+    if (user?.rol && rolParaImpresion(user.rol) !== rolImpresion) {
       const encolada = await encolarImpresionComandaObsequio(reg, cfg, user?.nombre || "Admin");
       if (!encolada) {
         alert("No se pudo enviar la comanda a imprimir. Reimprímela desde los registros.");

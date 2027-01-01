@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { balanceService } from "@/services/balance.service";
 import { PeriodoFiltro } from "@/types";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET(request: Request) {
+async function manejarGET(request: Request) {
   const auth = await requireAuth(["gestionar_caja", "ver_ventas"]);
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -32,3 +33,5 @@ export async function GET(request: Request) {
     );
   }
 }
+
+export const GET = conSede(manejarGET);

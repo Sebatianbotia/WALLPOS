@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
-import { getDbMetadata, readDb, restoreDb } from "@/lib/localdb";
+import { datosParaDescargar, getDbMetadata, restoreDb } from "@/lib/localdb";
+import { conSede } from "@/lib/almacen/rutas";
 
 /**
  * GET /api/respaldo
  * - Sin ?download=1: devuelve resumen, tamaño y ruta local de la base de datos.
  * - Con ?download=1: descarga el archivo JSON completo de la base de datos.
  */
-export async function GET(request: Request) {
+async function manejarGET(request: Request) {
   const auth = await requireAuth("gestionar_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -16,7 +17,8 @@ export async function GET(request: Request) {
     const download = searchParams.get("download") === "1";
 
     if (download) {
-      const db = readDb();
+      // Con PostgreSQL: solo la sede activa y sus usuarios, sin contraseñas ni sesiones
+      const db = datosParaDescargar();
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, "0");
       const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
@@ -49,7 +51,7 @@ export async function GET(request: Request) {
  * POST /api/respaldo
  * Restaura una copia de seguridad JSON validada en database.json.
  */
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("gestionar_config");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -83,3 +85,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: message }, { status });
   }
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);

@@ -25,6 +25,7 @@ import {
 import PagoMixtoInputs from "@/components/PagoMixtoInputs";
 import { repartirPagoMixto } from "@/lib/pagos";
 import { useAuth } from "@/components/AuthProvider";
+import { rolParaImpresion } from "@/lib/sedesCliente";
 
 export interface PedidoLlevarItem {
   itemId: string;
@@ -189,7 +190,7 @@ export default function PedidosParaLlevarPanel({
       incluirPrecios: false,
     };
     const rolImpresion = cfg.rolImpresionComanda || "cajero";
-    if (user?.rol && user.rol !== rolImpresion) {
+    if (user?.rol && rolParaImpresion(user.rol) !== rolImpresion) {
       const ok = await encolarImpresionComandaVenta(
         venta,
         cfgCocina,
@@ -238,7 +239,7 @@ export default function PedidosParaLlevarPanel({
       items: base.items.map((it) => ({ ...it, nombre: `CANCELADO: ${it.nombre}` })),
     };
     const cfgCocina = { ...cfg, incluirPrecios: false };
-    if (user?.rol && user.rol !== (cfg.rolImpresionComanda || "cajero")) {
+    if (user?.rol && rolParaImpresion(user.rol) !== (cfg.rolImpresionComanda || "cajero")) {
       if (!(await encolarImpresionComandaVenta(aviso, cfgCocina, user.nombre || "Admin"))) {
         alert("El pedido se canceló, pero el aviso no se pudo enviar a imprimir. Avisa a Cocina.");
       }

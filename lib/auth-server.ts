@@ -2,8 +2,9 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { verifyJWT } from "@/lib/auth";
 import { RolUsuario } from "@/types";
-import { hasPermission, Permiso } from "@/lib/roles";
+import { esAdministrador, hasPermission, Permiso } from "@/lib/roles";
 import { usuariosService } from "@/services/usuarios.service";
+import { sedeActualSiHay } from "@/lib/almacen";
 
 export interface SessionUser {
   _id: string;
@@ -12,6 +13,10 @@ export interface SessionUser {
   rol: RolUsuario;
   puedeEntregarObsequios?: boolean;
   sessionId?: string;
+  /** Sede en la que trabaja esta petición (la fija conSede). Sin ella, aún no eligió. */
+  sedeId?: string;
+  /** Sedes asignadas al usuario (el superadmin entra a todas aunque no estén aquí). */
+  sedeIds?: string[];
 }
 
 export async function getSessionUser(): Promise<SessionUser | null> {
@@ -23,21 +28,27 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!payload) return null;
 
   const sessionId = typeof payload.jti === "string" ? payload.jti : undefined;
-  const rol = (payload.rol as RolUsuario) || "admin";
+  const userId = String(payload.sub || payload.username || "admin");
+  const usuarioDb = usuariosService.obtenerPorId(userId);
+  // Un usuario eliminado o desactivado queda fuera de inmediato, aunque su token siga vigente.
+  // Los tokens se firman siempre con el _id del usuario (sub) y duran 24 h: no hay tokens
+  // válidos de otra forma. Tras restaurar un respaldo con otros usuarios, toca volver a entrar.
+  if (!usuarioDb || usuarioDb.activo === false) return null;
+  // El rol vigente es el guardado: si el dueño cambia el rol de alguien, vale de inmediato
+  const rol = usuarioDb.rol;
   if (!usuariosService.validarYTocarSesion(sessionId, rol)) {
     return null;
   }
 
-  const userId = String(payload.sub || payload.username || "admin");
-  const usuarioDb = usuariosService.obtenerPorId(userId);
   return {
     _id: userId,
     username: String(payload.username || "admin"),
     nombre: String(payload.nombre || payload.username || "Administrador"),
     rol,
-    puedeEntregarObsequios:
-      rol === "admin" || Boolean(usuarioDb?.puedeEntregarObsequios),
+    puedeEntregarObsequios: esAdministrador(rol) || Boolean(usuarioDb.puedeEntregarObsequios),
     sessionId,
+    sedeId: sedeActualSiHay() ?? undefined,
+    sedeIds: usuarioDb.sedeIds,
   };
 }
 

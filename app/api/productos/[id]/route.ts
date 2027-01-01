@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { productosService } from "@/services/productos.service";
 import { AreaPreparacion } from "@/types";
+import { conSede } from "@/lib/almacen/rutas";
 
 async function handleUpdate(
   request: Request,
@@ -79,21 +80,21 @@ async function handleUpdate(
   }
 }
 
-export async function PUT(
+async function manejarPUT(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   return handleUpdate(request, context);
 }
 
-export async function PATCH(
+async function manejarPATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   return handleUpdate(request, context);
 }
 
-export async function DELETE(
+async function manejarDELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -123,3 +124,7 @@ export async function DELETE(
     );
   }
 }
+
+export const PUT = conSede(manejarPUT);
+export const PATCH = conSede(manejarPATCH);
+export const DELETE = conSede(manejarDELETE);

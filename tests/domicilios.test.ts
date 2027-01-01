@@ -18,6 +18,18 @@ import { canAccessPage } from "../lib/roles";
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+// El precio de cada ítem sale del producto de la sede: los productos de la prueba existen
+function sembrarProductos(lista: { _id: string; nombre: string; precio: number }[]) {
+  const db = readDb();
+  db.productos = [
+    ...db.productos.filter((p) => !lista.some((x) => x._id === p._id)),
+    ...lista.map((p) => ({ ...p, disponible: true, areaPreparacion: "cocina" as const, createdAt: "" })),
+  ];
+  writeDb(db);
+}
+
+test.before(() => sembrarProductos([{ _id: "x", nombre: "Pizza", precio: 20000 }]));
+
 const items = [{ idProducto: "x", nombre: "Pizza", precioUnitario: 20000, cantidad: 1 }];
 const factura = {
   ...CONFIG_COMANDA_DEFECTO,

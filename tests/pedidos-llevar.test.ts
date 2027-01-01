@@ -17,6 +17,24 @@ import { OrdenMesa, PagoParcial } from "../types";
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+// El precio de cada ítem sale del producto de la sede: los productos de la prueba existen
+function sembrarProductos(lista: { _id: string; nombre: string; precio: number }[]) {
+  const db = readDb();
+  db.productos = [
+    ...db.productos.filter((p) => !lista.some((x) => x._id === p._id)),
+    ...lista.map((p) => ({ ...p, disponible: true, areaPreparacion: "cocina" as const, createdAt: "" })),
+  ];
+  writeDb(db);
+}
+
+test.before(() =>
+  sembrarProductos([
+    { _id: "pz", nombre: "Pizza", precio: 20000 },
+    { _id: "jg", nombre: "Jugo", precio: 5000 },
+    { _id: "pp", nombre: "Papas", precio: 7000 },
+  ])
+);
+
 const pizza = { idProducto: "pz", nombre: "Pizza", precioUnitario: 20000, cantidad: 2 };
 const jugo = { idProducto: "jg", nombre: "Jugo", precioUnitario: 5000, cantidad: 1 };
 const crear = (valorDomicilio = 0) =>

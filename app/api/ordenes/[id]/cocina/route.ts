@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { autorDe } from "@/lib/auditoria";
 import { ordenesService } from "@/services/ordenes.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function PATCH(
+async function manejarPATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -26,3 +27,5 @@ export async function PATCH(
     );
   }
 }
+
+export const PATCH = conSede(manejarPATCH);

@@ -3,8 +3,9 @@ import { requireAuth } from "@/lib/auth-server";
 import { mesasService } from "@/services/mesas.service";
 import { hasPermission } from "@/lib/roles";
 import { autorDe } from "@/lib/auditoria";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function POST(
+async function manejarPOST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -24,3 +25,5 @@ export async function POST(
     );
   }
 }
+
+export const POST = conSede(manejarPOST);

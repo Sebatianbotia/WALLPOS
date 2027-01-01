@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { ordenesService } from "@/services/ordenes.service";
 import { leerDbCompartida } from "@/lib/localdb";
+import { conSede } from "@/lib/almacen/rutas";
 
 function esMismoDiaLocal(iso: string, ref: Date): boolean {
   const d = new Date(iso);
@@ -13,7 +14,7 @@ function esMismoDiaLocal(iso: string, ref: Date): boolean {
   );
 }
 
-export async function GET(request: Request) {
+async function manejarGET(request: Request) {
   const { searchParams } = new URL(request.url);
   const scope = searchParams.get("scope");
 
@@ -140,7 +141,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function manejarPOST(request: Request) {
   const auth = await requireAuth("tomar_pedidos");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -163,3 +164,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = conSede(manejarGET);
+export const POST = conSede(manejarPOST);

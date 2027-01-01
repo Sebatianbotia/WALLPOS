@@ -1,5 +1,4 @@
 import fs from "fs";
-import os from "os";
 import path from "path";
 import crypto from "crypto";
 import {
@@ -19,6 +18,30 @@ import {
   ConfiguracionRestaurante,
 } from "@/types";
 import { escribirArchivoAtomico, leerJsonSeguro } from "@/lib/jsonStore";
+import { carpetaDatos, rutasJson } from "@/lib/almacen/motorJson";
+import {
+  SEDE_GLOBAL,
+  SEDE_POR_DEFECTO,
+  estadoPersistencia,
+  guardarCambios,
+  huellaArranque,
+  iniciarAlmacen,
+  almacenListo,
+  leerDocumento,
+  leerDocumentos,
+  listarSedes,
+  motorActual,
+  sedeActual,
+  sedeActualSiHay,
+  sedesConDatos,
+  usaBaseDeDatos,
+  versionColeccion,
+  versionDatos,
+  versionLectura,
+  type Cambio,
+  type OpcionesInicio,
+  type SedeAlmacen,
+} from "@/lib/almacen";
 
 export const CONFIG_RESTAURANTE_DEFECTO: ConfiguracionRestaurante = {
   moduloCocinaActivo: false,
@@ -37,19 +60,7 @@ export const CONFIG_COMANDA_DEFECTO: ConfiguracionComanda = {
 };
 
 function getDbPaths() {
-  const customDir = process.env.WALLPOS_DB_DIR?.trim();
-  const appDataPath = process.env.APPDATA || process.env.LOCALAPPDATA || os.tmpdir();
-  const dbDir = customDir || path.join(appDataPath, "gestion-mesas-db");
-
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true });
-  }
-
-  return {
-    dbDir,
-    dbPath: path.join(dbDir, "database.json"),
-    syncStatePath: path.join(dbDir, "sync-state.json"),
-  };
+  return rutasJson();
 }
 
 const SYNC_STATE_DEFAULT: CloudSyncState = {
@@ -284,25 +295,197 @@ function normalizeDbData(raw: Record<string, any>): { data: DbSchema; changed: b
   return { data, changed: needsSave };
 }
 
+/** Datos de una instalación nueva: mesas, zonas, acompañantes y configuración de ejemplo. */
+function datosIniciales(): DbSchema {
+  return {
+    usuarios: [],
+    sesiones: [],
+    categorias: [],
+    productos: [],
+    ventas: [],
+    gruposAcompanantes: ACOMPANANTES_DEFECTO,
+    configuracionComanda: CONFIG_COMANDA_DEFECTO,
+    configuracionRestaurante: { ...CONFIG_RESTAURANTE_DEFECTO },
+    movimientosCaja: [],
+    zonas: ZONAS_DEFECTO,
+    mesas: MESAS_DEFECTO,
+    elementosPlano: [],
+    ordenes: [],
+    historial: [],
+  };
+}
+
+// ---------- Motor PostgreSQL: DbSchema <-> documentos ----------
+
+/** Colecciones de cada sede guardadas como un documento por elemento. */
+const COLECCIONES_SEDE = [
+  "categorias",
+  "productos",
+  "ventas",
+  "gruposAcompanantes",
+  "movimientosCaja",
+  "zonas",
+  "mesas",
+  "elementosPlano",
+  "ordenes",
+  "historial",
+] as const;
+
+/** Configuraciones únicas por sede: colección "config" con un documento cada una. */
+const CONFIGS_SEDE = {
+  configuracionComanda: "comanda",
+  configuracionRestaurante: "restaurante",
+} as const;
+
+/** Usuarios y sesiones se comparten entre sedes. */
+const COLECCIONES_GLOBALES_DB = ["usuarios", "sesiones"] as const;
+
+function idDocumento(item: unknown): string {
+  const id = (item as { _id?: unknown } | null)?._id;
+  if (id !== undefined && id !== null && id !== "") return String(id);
+  // Registros viejos sin _id (ej. historial): el contenido hace de identificador
+  return `_sin_id_${crypto.createHash("sha1").update(JSON.stringify(item ?? null)).digest("hex").slice(0, 20)}`;
+}
+
+/** Arma el DbSchema de la sede con lo que hay en memoria, más usuarios y sesiones. */
+function armarDb(sede: string): DbSchema {
+  const db = {} as Record<string, unknown>;
+  for (const col of COLECCIONES_GLOBALES_DB) db[col] = leerDocumentos(SEDE_GLOBAL, col);
+  for (const col of COLECCIONES_SEDE) db[col] = leerDocumentos(sede, col);
+  for (const [campo, id] of Object.entries(CONFIGS_SEDE)) {
+    db[campo] = leerDocumento(sede, "config", id);
+  }
+  return db as unknown as DbSchema;
+}
+
+/** Cambios para guardar un DbSchema. Lo que no viene (undefined) no se toca. */
+function cambiosDeDb(sede: string, data: DbSchema, incluirGlobales: boolean): Cambio[] {
+  const cambios: Cambio[] = [];
+  const lista = (s: string, col: string, arr: unknown) => {
+    if (!Array.isArray(arr)) return;
+    cambios.push({
+      sede: s,
+      coleccion: col,
+      documentos: arr.map((item) => ({ id: idDocumento(item), datos: item })),
+    });
+  };
+  if (incluirGlobales) {
+    for (const col of COLECCIONES_GLOBALES_DB) lista(SEDE_GLOBAL, col, data[col]);
+  }
+  for (const col of COLECCIONES_SEDE) lista(sede, col, data[col]);
+  for (const [campo, id] of Object.entries(CONFIGS_SEDE)) {
+    const valor = data[campo as keyof typeof CONFIGS_SEDE];
+    if (valor !== undefined) cambios.push({ sede, coleccion: "config", id, datos: valor });
+  }
+  return cambios;
+}
+
+/**
+ * Datos de la sede normalizados como en el motor JSON (defaults, migraciones de esquema
+ * viejo). Si la normalización cambió algo se guarda, igual que hace el archivo JSON.
+ */
+function leerSedeNormalizada(sede: string): DbSchema {
+  const { data, changed } = normalizeDbData(armarDb(sede) as unknown as Parameters<typeof normalizeDbData>[0]);
+  if (!changed) return data;
+  try {
+    guardarCambios(cambiosDeDb(sede, data, false));
+  } catch {
+    return data; // Se reintentará en la próxima lectura
+  }
+  // Copia nueva: lo normalizado puede traer los objetos de ejemplo compartidos (ZONAS_DEFECTO…)
+  return armarDb(sede);
+}
+
+/**
+ * Datos de ejemplo con ids nuevos para mesas, zonas y acompañantes. Con los mismos ids en
+ * todas las sedes, "mesa-1" de una sede se confundiría con la de otra (una pestaña que quedó
+ * en la otra sede abriría la mesa equivocada).
+ */
+function datosInicialesConIdsNuevos(): DbSchema {
+  const base = datosIniciales();
+  const zonas = new Map((base.zonas || []).map((z) => [z._id, generateId()]));
+  return {
+    ...base,
+    zonas: (base.zonas || []).map((z) => ({ ...z, _id: zonas.get(z._id)! })),
+    mesas: base.mesas.map((m) => ({ ...m, _id: generateId(), zonaId: zonas.get(m.zonaId) ?? m.zonaId })),
+    gruposAcompanantes: base.gruposAcompanantes.map((g) => ({ ...g, opciones: [...g.opciones], _id: generateId() })),
+  };
+}
+
+/**
+ * Registra una sede nueva con mesas, zonas, acompañantes y configuración de ejemplo, sin
+ * productos. Solo motor PostgreSQL. La sede principal de una base vacía conserva los ids de
+ * siempre (mesa-1…); las que se crean después reciben ids nuevos (idsNuevos).
+ */
+export function sembrarSedeNueva(sede: SedeAlmacen, opciones: { idsNuevos?: boolean } = {}): void {
+  if (!usaBaseDeDatos()) throw new Error("El motor JSON tiene una sola sede.");
+  if (listarSedes().some((s) => s._id === sede._id)) {
+    throw new Error(`La sede "${sede._id}" ya existe.`);
+  }
+  const datos = opciones.idsNuevos ? datosInicialesConIdsNuevos() : datosIniciales();
+  guardarCambios([
+    { sede: SEDE_GLOBAL, coleccion: "sedes", id: sede._id, datos: sede },
+    ...cambiosDeDb(sede._id, datos, false),
+  ]);
+}
+
+declare global {
+  var __wallposPreparando: Promise<void> | undefined;
+}
+
+/**
+ * Carga la base a memoria antes de atender (motor PostgreSQL; con JSON no hace nada).
+ * Solo si la base respondió y está vacía se crea la sede "principal" con datos de ejemplo.
+ * Si la base no responde lanza, y la próxima llamada vuelve a intentar.
+ */
+export function prepararAlmacen(opciones?: OpcionesInicio): Promise<void> {
+  if ((!opciones?.conexion && !usaBaseDeDatos()) || almacenListo()) return Promise.resolve();
+  globalThis.__wallposPreparando ??= (async () => {
+    const carga = await iniciarAlmacen(opciones);
+    if (carga.documentos === -1) return; // Ya lo había cargado otra llamada
+    const registradas = new Set(listarSedes().map((s) => s._id));
+    const ahora = new Date().toISOString();
+    // Datos de una sede sin su registro (ej. migración a medias): se registra, no se pierde
+    for (const id of sedesConDatos()) {
+      if (registradas.has(id)) continue;
+      guardarCambios([
+        {
+          sede: SEDE_GLOBAL,
+          coleccion: "sedes",
+          id,
+          datos: {
+            _id: id,
+            nombre: id === SEDE_POR_DEFECTO ? "Sede principal" : id,
+            activa: true,
+            creadaAt: ahora,
+          } satisfies SedeAlmacen,
+        },
+      ]);
+      registradas.add(id);
+    }
+    if (registradas.size === 0) {
+      sembrarSedeNueva({ _id: SEDE_POR_DEFECTO, nombre: "Sede principal", activa: true, creadaAt: ahora });
+    }
+    // Deja guardado lo que la normalización complete (ej. configuración que faltaba)
+    for (const s of listarSedes()) leerSedeNormalizada(s._id);
+  })().finally(() => {
+    globalThis.__wallposPreparando = undefined;
+  });
+  return globalThis.__wallposPreparando;
+}
+
+// ---------- API pública (misma firma para ambos motores) ----------
+
+/** Copia mutable de los datos de la sede actual (con usuarios y sesiones). Guardar con writeDb(). */
 export function readDb(): DbSchema {
+  if (usaBaseDeDatos()) return leerSedeNormalizada(sedeActual());
+  return readDbJson();
+}
+
+function readDbJson(): DbSchema {
   const { dbPath } = getDbPaths();
-  if (!fs.existsSync(dbPath)) {
-    const initialData: DbSchema = {
-      usuarios: [],
-      sesiones: [],
-      categorias: [],
-      productos: [],
-      ventas: [],
-      gruposAcompanantes: ACOMPANANTES_DEFECTO,
-      configuracionComanda: CONFIG_COMANDA_DEFECTO,
-      configuracionRestaurante: { ...CONFIG_RESTAURANTE_DEFECTO },
-      movimientosCaja: [],
-      zonas: ZONAS_DEFECTO,
-      mesas: MESAS_DEFECTO,
-      elementosPlano: [],
-      ordenes: [],
-      historial: [],
-    };
+  if (!fs.existsSync(/*turbopackIgnore: true*/ dbPath)) {
+    const initialData = datosIniciales();
     escribirArchivoAtomico(dbPath, JSON.stringify(initialData, null, 2));
     return initialData;
   }
@@ -330,11 +513,27 @@ interface CacheLectura {
 // En globalThis: Next carga este módulo una vez por ruta y cada una tendría su propia copia
 declare global {
   var __wallposCacheLectura: CacheLectura | undefined;
+  var __wallposCacheSedes: Map<string, CacheLectura> | undefined;
 }
 
 function obtenerCacheLectura(): CacheLectura {
+  if (usaBaseDeDatos()) {
+    const sede = sedeActual();
+    const cache = (globalThis.__wallposCacheSedes ??= new Map());
+    const version = `${versionLectura(sede)}|${versionLectura(SEDE_GLOBAL)}`;
+    const previa = cache.get(sede);
+    if (previa?.version === version) return previa;
+    const data = leerSedeNormalizada(sede);
+    // La normalización pudo guardar algo: se anota la versión resultante
+    const nueva: CacheLectura = {
+      version: `${versionLectura(sede)}|${versionLectura(SEDE_GLOBAL)}`,
+      data,
+    };
+    cache.set(sede, nueva);
+    return nueva;
+  }
   const { dbPath } = getDbPaths();
-  const s = fs.statSync(dbPath, { bigint: true, throwIfNoEntry: false });
+  const s = fs.statSync(/*turbopackIgnore: true*/ dbPath, { bigint: true, throwIfNoEntry: false });
   // Se toma antes de leer: si el archivo cambia en medio, la próxima consulta vuelve a leerlo
   const version = s ? `${dbPath}|${s.ino}|${s.size}|${s.mtimeNs}` : "";
   const previa = globalThis.__wallposCacheLectura;
@@ -346,34 +545,59 @@ function obtenerCacheLectura(): CacheLectura {
 }
 
 /**
- * Datos compartidos para consultas frecuentes: el archivo solo se procesa cuando cambió.
+ * Datos compartidos para consultas frecuentes: solo se vuelven a armar cuando cambiaron.
  * NO modificar lo que devuelve; para guardar cambios usar readDb() y writeDb().
  */
 export function leerDbCompartida(): Readonly<DbSchema> {
   return obtenerCacheLectura().data;
 }
 
-/** Hash del archivo de datos, igual al de getRawDbJson() pero sin releerlo si no cambió. */
+/**
+ * Huella de los datos de la sede: cambia cuando hay algo nuevo que mostrar. Con JSON es el
+ * hash del archivo (igual al de getRawDbJson()); con PostgreSQL sale de la versión en
+ * memoria, sin recorrer los datos. Las sesiones (entrar, salir, último acceso) no la
+ * cambian: un login en otra sede no debe hacer recargar las pantallas de todas; los cambios
+ * de usuarios y de sedes sí cuentan.
+ */
 export function getDbHash(): string {
+  if (usaBaseDeDatos()) {
+    const sede = sedeActual();
+    const globales = `${versionColeccion(SEDE_GLOBAL, "usuarios")}.${versionColeccion(SEDE_GLOBAL, "sedes")}`;
+    return crypto
+      .createHash("sha256")
+      .update(`${huellaArranque()}|${sede}|${versionDatos(sede)}|${globales}`)
+      .digest("hex");
+  }
   const cache = obtenerCacheLectura();
   cache.hash ??= getRawDbJson().hash;
   return cache.hash;
 }
 
+function descripcionMotor(sede: string): string {
+  return motorActual() === "pglite" ? `PGlite (sede ${sede})` : `PostgreSQL (sede ${sede})`;
+}
+
 export function getDbMetadata() {
-  const { dbPath } = getDbPaths();
   const db = readDb();
+  let dbPath = "";
   let sizeBytes = 0;
   let updatedAt: string | null = null;
 
-  try {
-    if (fs.existsSync(dbPath)) {
-      const stats = fs.statSync(dbPath);
-      sizeBytes = stats.size;
-      updatedAt = stats.mtime.toISOString();
+  if (usaBaseDeDatos()) {
+    dbPath = descripcionMotor(sedeActual());
+    sizeBytes = Buffer.byteLength(JSON.stringify(db), "utf-8");
+    updatedAt = estadoPersistencia().ultimoGuardadoAt;
+  } else {
+    dbPath = getDbPaths().dbPath;
+    try {
+      if (fs.existsSync(/*turbopackIgnore: true*/ dbPath)) {
+        const stats = fs.statSync(/*turbopackIgnore: true*/ dbPath);
+        sizeBytes = stats.size;
+        updatedAt = stats.mtime.toISOString();
+      }
+    } catch {
+      // Ignorar error de lectura de metadata
     }
-  } catch {
-    // Ignorar error de lectura de metadata
   }
 
   return {
@@ -393,6 +617,13 @@ export function getDbMetadata() {
   };
 }
 
+/**
+ * Reemplaza los datos de la sede actual por un respaldo validado. Con PostgreSQL solo la
+ * sede: usuarios y sesiones son de todas las sedes y un respaldo viejo borraría al
+ * superadmin o a los usuarios creados después. Con el archivo JSON se reemplaza todo, como
+ * siempre (salvo usuarios sin contraseña cifrada: vienen de una descarga de la base de datos
+ * y se conservan los actuales para no dejar a nadie sin poder entrar).
+ */
 export function restoreDb(raw: unknown): DbSchema {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("El archivo no contiene un objeto JSON válido.");
@@ -470,11 +701,39 @@ export function restoreDb(raw: unknown): DbSchema {
   }
 
   const { data } = normalizeDbData(candidate);
+
+  if (usaBaseDeDatos()) {
+    const sede = sedeActual();
+    try {
+      // Copia de lo anterior en el disco del servidor, por si el respaldo era el equivocado
+      fs.writeFileSync(/*turbopackIgnore: true*/ 
+        // turbopackIgnore: la carpeta se decide al ejecutar; sin esto Next empaqueta todo el proyecto
+        path.join(/*turbopackIgnore: true*/ carpetaDatos(), `database.bak-${sede.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`),
+        JSON.stringify(readDb())
+      );
+    } catch {
+      // No crítico: la restauración sigue
+    }
+    if (guardarCambios(cambiosDeDb(sede, data, false)) > 0) {
+      updateSyncState({ lastModifiedAt: new Date().toISOString() });
+    }
+    return data;
+  }
+
   const { dbDir, dbPath } = getDbPaths();
 
-  if (fs.existsSync(dbPath)) {
-    const safetyBackupPath = path.join(dbDir, "database.bak.json");
-    fs.copyFileSync(dbPath, safetyBackupPath);
+  const usuariosSinClave =
+    Array.isArray(candidate.usuarios) &&
+    candidate.usuarios.some((u) => !u || typeof (u as { passwordHash?: unknown }).passwordHash !== "string");
+  if (usuariosSinClave) {
+    const actuales = readDbJson();
+    data.usuarios = actuales.usuarios;
+    data.sesiones = actuales.sesiones;
+  }
+
+  if (fs.existsSync(/*turbopackIgnore: true*/ dbPath)) {
+    const safetyBackupPath = path.join(/*turbopackIgnore: true*/ dbDir, "database.bak.json");
+    fs.copyFileSync(/*turbopackIgnore: true*/ dbPath, safetyBackupPath);
   }
 
   escribirArchivoAtomico(dbPath, JSON.stringify(data, null, 2));
@@ -482,7 +741,18 @@ export function restoreDb(raw: unknown): DbSchema {
   return data;
 }
 
+/**
+ * Guarda los datos de la sede actual. Con PostgreSQL actualiza la memoria al instante y
+ * encola solo los documentos que cambiaron o se borraron (usuarios y sesiones van aparte,
+ * como colecciones globales).
+ */
 export function writeDb(data: DbSchema) {
+  if (usaBaseDeDatos()) {
+    if (guardarCambios(cambiosDeDb(sedeActual(), data, true)) > 0) {
+      updateSyncState({ lastModifiedAt: new Date().toISOString() });
+    }
+    return;
+  }
   try {
     const { dbPath } = getDbPaths();
     escribirArchivoAtomico(dbPath, JSON.stringify(data, null, 2), { conservarPrevio: true });
@@ -493,13 +763,106 @@ export function writeDb(data: DbSchema) {
   }
 }
 
+// ---------- Usuarios y sesiones (compartidos entre sedes) ----------
+
+export interface DatosGlobales {
+  usuarios: Usuario[];
+  sesiones: SesionUsuario[];
+}
+
+declare global {
+  var __wallposCacheGlobales: { version: number; data: DatosGlobales } | undefined;
+}
+
+/**
+ * Copia mutable de usuarios y sesiones. No depende de la sede: el login y la validación de
+ * la sesión funcionan aunque haya varias sedes y todavía no se haya elegido una.
+ */
+export function leerGlobales(): DatosGlobales {
+  if (usaBaseDeDatos()) {
+    return {
+      usuarios: leerDocumentos<Usuario>(SEDE_GLOBAL, "usuarios"),
+      sesiones: leerDocumentos<SesionUsuario>(SEDE_GLOBAL, "sesiones"),
+    };
+  }
+  const db = readDb();
+  return { usuarios: db.usuarios || [], sesiones: db.sesiones || [] };
+}
+
+/** Igual que leerGlobales() pero compartido (no modificar): para consultas de cada petición. */
+export function leerGlobalesCompartidos(): Readonly<DatosGlobales> {
+  if (usaBaseDeDatos()) {
+    const version = versionLectura(SEDE_GLOBAL);
+    const previa = globalThis.__wallposCacheGlobales;
+    if (previa && previa.version === version) return previa.data;
+    const data = leerGlobales();
+    globalThis.__wallposCacheGlobales = { version, data };
+    return data;
+  }
+  const db = leerDbCompartida();
+  return { usuarios: db.usuarios || [], sesiones: db.sesiones || [] };
+}
+
+/** Guarda usuarios y/o sesiones. Lo que no viene no se toca. */
+export function guardarGlobales(data: Partial<DatosGlobales>): void {
+  if (usaBaseDeDatos()) {
+    const cambios: Cambio[] = [];
+    for (const col of COLECCIONES_GLOBALES_DB) {
+      const arr = data[col];
+      if (!Array.isArray(arr)) continue;
+      cambios.push({
+        sede: SEDE_GLOBAL,
+        coleccion: col,
+        documentos: arr.map((item) => ({ id: idDocumento(item), datos: item })),
+      });
+    }
+    guardarCambios(cambios);
+    return;
+  }
+  const db = readDb();
+  if (data.usuarios) db.usuarios = data.usuarios;
+  if (data.sesiones) db.sesiones = data.sesiones;
+  writeDb(db);
+}
+
+declare global {
+  // Con PostgreSQL el estado de sincronización vive en memoria (uno por sede): no vale la
+  // pena escribirlo
+  var __wallposSyncMemoria: Map<string, CloudSyncState> | undefined;
+}
+
+const claveSyncMemoria = () => sedeActualSiHay() ?? SEDE_GLOBAL;
+
+/**
+ * Anota el último acceso de una sesión. Con PostgreSQL solo cambia la memoria: se guarda
+ * junto al próximo cambio real, así una pantalla abierta sin uso no escribe en la base.
+ */
+export function anotarUltimoAcceso(sessionId: string, cuando: string): void {
+  if (usaBaseDeDatos()) {
+    const sesion = leerDocumento<SesionUsuario>(SEDE_GLOBAL, "sesiones", sessionId);
+    if (!sesion) return;
+    guardarCambios([
+      { sede: SEDE_GLOBAL, coleccion: "sesiones", id: sessionId, datos: { ...sesion, ultimoAcceso: cuando } },
+    ]);
+    return;
+  }
+  const db = readDb();
+  db.sesiones = (db.sesiones || []).map((s) =>
+    s._id === sessionId ? { ...s, ultimoAcceso: cuando } : s
+  );
+  writeDb(db);
+}
+
 export function getSyncState(): CloudSyncState {
+  if (usaBaseDeDatos()) {
+    return { ...(globalThis.__wallposSyncMemoria?.get(claveSyncMemoria()) ?? SYNC_STATE_DEFAULT) };
+  }
   try {
     const { syncStatePath } = getDbPaths();
-    if (!fs.existsSync(syncStatePath)) {
+    if (!fs.existsSync(/*turbopackIgnore: true*/ syncStatePath)) {
       return { ...SYNC_STATE_DEFAULT };
     }
-    const raw = fs.readFileSync(syncStatePath, "utf-8");
+    const raw = fs.readFileSync(/*turbopackIgnore: true*/ syncStatePath, "utf-8");
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return { ...SYNC_STATE_DEFAULT };
@@ -517,26 +880,54 @@ export function getSyncState(): CloudSyncState {
 }
 
 export function updateSyncState(partial: Partial<CloudSyncState>): CloudSyncState {
-  const { syncStatePath } = getDbPaths();
   const current = getSyncState();
   const next: CloudSyncState = {
     ...current,
     ...partial,
   };
+  if (usaBaseDeDatos()) {
+    (globalThis.__wallposSyncMemoria ??= new Map()).set(claveSyncMemoria(), next);
+    return next;
+  }
+  const { syncStatePath } = getDbPaths();
   try {
-    fs.writeFileSync(syncStatePath, JSON.stringify(next, null, 2), "utf-8");
+    fs.writeFileSync(/*turbopackIgnore: true*/ syncStatePath, JSON.stringify(next, null, 2), "utf-8");
   } catch (err) {
     console.error("Error writing sync state:", err);
   }
   return next;
 }
 
+/**
+ * Datos para descargar como respaldo. Con PostgreSQL la sede activa con solo SUS usuarios,
+ * sin contraseñas cifradas y sin sesiones (los tokens de sesión y los usuarios de otras
+ * sedes no salen del servidor). Con el archivo JSON, todo como siempre.
+ */
+export function datosParaDescargar(): DbSchema {
+  const db = readDb();
+  if (!usaBaseDeDatos()) return db;
+  const sede = sedeActual();
+  const usuarios = (db.usuarios || [])
+    .filter((u) => (Array.isArray(u.sedeIds) ? u.sedeIds.includes(sede) : u.rol !== "superadmin" && sede === SEDE_POR_DEFECTO))
+    .map((u) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { passwordHash, ...publico } = u;
+      return publico as Usuario;
+    });
+  return { ...db, usuarios, sesiones: [] };
+}
+
 export function getRawDbJson(): { json: string; hash: string; sizeBytes: number } {
-  const { dbPath } = getDbPaths();
-  const normalized = readDb();
-  const json = fs.existsSync(dbPath)
-    ? fs.readFileSync(dbPath, "utf-8")
-    : JSON.stringify(normalized, null, 2);
+  let json: string;
+  if (usaBaseDeDatos()) {
+    json = JSON.stringify(readDb(), null, 2);
+  } else {
+    const { dbPath } = getDbPaths();
+    const normalized = readDb();
+    json = fs.existsSync(/*turbopackIgnore: true*/ dbPath)
+      ? fs.readFileSync(/*turbopackIgnore: true*/ dbPath, "utf-8")
+      : JSON.stringify(normalized, null, 2);
+  }
   const hash = crypto.createHash("sha256").update(json, "utf-8").digest("hex");
   const sizeBytes = Buffer.byteLength(json, "utf-8");
   return { json, hash, sizeBytes };

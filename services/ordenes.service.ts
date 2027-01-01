@@ -30,19 +30,32 @@ export interface ItemPedidoEditado extends NuevoItemOrdenInput {
   itemId?: string;
 }
 
+/** Error de datos del pedido que el cliente debe corregir (las rutas responden 400). */
+export class ErrorPedido extends Error {
+  status = 400;
+}
+
+export const MENSAJE_PRODUCTO_AJENO = "Ese producto no existe en esta sede; recarga el menú.";
+
+/**
+ * Ítem nuevo: nombre y precio salen SIEMPRE del producto de la sede activa, nunca de lo que
+ * mande el cliente. Un id que no está en el menú de esta sede (ej. una pestaña que quedó con
+ * el menú de otra sede, o un producto borrado) se rechaza.
+ */
 function crearItem(
   db: DbSchema,
   input: NuevoItemOrdenInput,
   ronda: number,
   ahora: string
 ): ItemOrden {
-  const prod = db.productos.find((p) => p._id === input.idProducto);
+  const prod = db.productos.find((p) => p._id === input?.idProducto);
+  if (!prod) throw new ErrorPedido(MENSAJE_PRODUCTO_AJENO);
   const cantidad = Math.max(1, Math.floor(Number(input.cantidad) || 1));
-  const precio = prod ? Number(prod.precio) : Number(input.precioUnitario) || 0;
+  const precio = Number(prod.precio) || 0;
   return {
     itemId: generateId(),
-    idProducto: input.idProducto,
-    nombre: prod?.nombre || input.nombre?.trim() || "Producto",
+    idProducto: prod._id,
+    nombre: prod.nombre || input.nombre?.trim() || "Producto",
     precioUnitario: precio,
     cantidad,
     subtotal: precio * cantidad,

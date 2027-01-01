@@ -19,9 +19,12 @@ import {
   Gift,
   Menu,
   X,
+  Crown,
+  Building2,
+  ChevronsUpDown,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { canAccessPage, ROLES_META } from "@/lib/roles";
+import { esAdministrador, metaRol, puedeVerPagina } from "@/lib/sedesCliente";
 
 const NAV_ITEMS = [
   {
@@ -84,6 +87,13 @@ const NAV_ITEMS = [
     icon: Settings,
     exact: false,
   },
+  // Solo para el rol superadmin (ver puedeVerPagina)
+  {
+    href: "/superadmin",
+    label: "Super admin",
+    icon: Crown,
+    exact: false,
+  },
 ];
 
 interface SidebarProps {
@@ -94,7 +104,7 @@ interface SidebarProps {
 export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, moduloCocinaActivo } = useAuth();
+  const { user, moduloCocinaActivo, sedeActiva, sedes, hayVariasSedes, abrirSelectorSede } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   if (pathname === "/login") {
@@ -119,14 +129,21 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
   const visibleItems = (
     user
       ? NAV_ITEMS.filter((item) =>
-          canAccessPage(user.rol, item.href, user.puedeEntregarObsequios)
+          puedeVerPagina(user.rol, item.href, user.puedeEntregarObsequios)
         )
       : []
   ).filter((item) => moduloCocinaActivo || item.href !== "/cocina");
 
-  const roleMeta = user ? ROLES_META[user.rol] : null;
+  const roleMeta = user ? metaRol(user.rol) : null;
   const inicial = user?.nombre ? user.nombre.charAt(0).toUpperCase() : "A";
-  const usarHamburguesaMovil = user?.rol === "admin" || user?.rol === "cajero";
+  const usarHamburguesaMovil = esAdministrador(user?.rol) || user?.rol === "cajero";
+  // Con una sola sede en el sistema la barra queda igual que siempre: sin nombre de sede ni
+  // selector. Con varias se muestra siempre la sede activa; el selector, solo a quien tiene
+  // más de una.
+  const variasSedes = sedes.length > 1;
+  const mostrarSede = variasSedes || (hayVariasSedes && Boolean(sedeActiva));
+  const nombreSede = sedeActiva?.nombre || "Elegir sede";
+  const cambiarSede = () => abrirSelectorSede(false, sedes);
   const itemActivo =
     visibleItems.find((i) => isActive(i.href, i.exact)) || visibleItems[0];
 
@@ -165,6 +182,32 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {variasSedes ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  cambiarSede();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-3 rounded-xl border border-zinc-800 bg-zinc-900/70 text-left"
+              >
+                <Building2 className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500">Sede</span>
+                  <span className="block text-xs font-semibold text-zinc-100 truncate">{nombreSede}</span>
+                </span>
+                <span className="text-[11px] text-indigo-300 shrink-0">Cambiar</span>
+              </button>
+            ) : mostrarSede ? (
+              <div className="w-full flex items-center gap-2.5 px-3 py-3 rounded-xl border border-zinc-800 bg-zinc-900/70">
+                <Building2 className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[10px] uppercase tracking-wider text-zinc-500">Sede</span>
+                  <span className="block text-xs font-semibold text-zinc-100 truncate">{nombreSede}</span>
+                </span>
+              </div>
+            ) : null}
 
             <div className="grid grid-cols-2 gap-2">
               {visibleItems.map((item) => {
@@ -219,9 +262,27 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
             <span className="text-base font-semibold text-zinc-100 tracking-tight truncate">
               Restaurante POS
             </span>
-            <span className="text-xs text-zinc-500 truncate">
-              Mesas · Cocina · Caja
-            </span>
+            {variasSedes ? (
+              <button
+                type="button"
+                onClick={cambiarSede}
+                title="Cambiar de sede"
+                className="mt-0.5 -ml-1 px-1 py-0.5 rounded-md flex items-center gap-1.5 text-xs text-indigo-300 hover:text-indigo-200 hover:bg-zinc-800/60 min-w-0 max-w-full"
+              >
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{nombreSede}</span>
+                <ChevronsUpDown className="w-3 h-3 shrink-0 text-zinc-500" />
+              </button>
+            ) : mostrarSede ? (
+              <span className="mt-0.5 flex items-center gap-1.5 text-xs text-indigo-300 min-w-0 max-w-full" title="Sede">
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{nombreSede}</span>
+              </span>
+            ) : (
+              <span className="text-xs text-zinc-500 truncate">
+                Mesas · Cocina · Caja
+              </span>
+            )}
           </div>
         )}
 
@@ -331,6 +392,33 @@ export default function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
             </div>
           )}
         </div>
+
+        {mostrarSede && !variasSedes && (
+          <div
+            title={`Sede: ${nombreSede}`}
+            className={`flex-col items-center justify-center gap-1 p-1.5 md:p-2 rounded-xl text-[10px] font-medium text-indigo-300 shrink-0 ${
+              usarHamburguesaMovil ? "hidden" : "flex"
+            } ${collapsed ? "md:flex" : "md:hidden"}`}
+          >
+            <Building2 className="w-5 h-5 md:w-4 md:h-4" strokeWidth={2} />
+            <span className="md:hidden max-w-16 truncate">{sedeActiva?.nombre || "Sede"}</span>
+          </div>
+        )}
+
+        {variasSedes && (
+          <button
+            type="button"
+            onClick={cambiarSede}
+            title={`Sede: ${nombreSede} · cambiar`}
+            className={`group flex-col items-center justify-center gap-1 p-1.5 md:p-2 rounded-xl text-[10px] font-medium text-indigo-300 hover:text-indigo-200 shrink-0 ${
+              // Celular: solo en la barra inferior sin hamburguesa. PC: solo con la barra colapsada.
+              usarHamburguesaMovil ? "hidden" : "flex"
+            } ${collapsed ? "md:flex" : "md:hidden"}`}
+          >
+            <Building2 className="w-5 h-5 md:w-4 md:h-4" strokeWidth={2} />
+            <span className="md:hidden max-w-16 truncate">{sedeActiva?.nombre || "Sede"}</span>
+          </button>
+        )}
 
         <button
           onClick={handleLogout}

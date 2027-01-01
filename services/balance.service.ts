@@ -8,6 +8,31 @@ export interface FiltrosBalance {
   fechaFin?: string;
   metodoPago?: string;
   busqueda?: string;
+  /** Rango exacto (ISO con hora, o solo fecha = día completo en la hora del servidor). */
+  desde?: string;
+  hasta?: string;
+}
+
+function instante(valor: string | undefined, finDelDia: boolean): number | null {
+  if (!valor) return null;
+  const soloFecha = /^\d{4}-\d{2}-\d{2}$/.test(valor);
+  const t = new Date(soloFecha ? `${valor}T${finDelDia ? "23:59:59.999" : "00:00:00"}` : valor).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+/** Registros con fechaHora entre desde y hasta (ambos incluidos). Sin límites, todos. */
+export function filtrarPorInstantes<T extends { fechaHora: string }>(
+  lista: T[],
+  desde?: string,
+  hasta?: string
+): T[] {
+  const ini = instante(desde, false);
+  const fin = instante(hasta, true);
+  if (ini === null && fin === null) return lista;
+  return lista.filter((x) => {
+    const t = new Date(x.fechaHora).getTime();
+    return (ini === null || t >= ini) && (fin === null || t <= fin);
+  });
 }
 
 export interface DesgloseMetodoPago {
@@ -110,6 +135,8 @@ export const balanceService = {
 
     let movs: MovimientoCaja[] = filtrarPorPeriodo(todosMovs, periodo, fechaInicio, fechaFin);
     let ventas: Venta[] = filtrarPorPeriodo(todasVentas, periodo, fechaInicio, fechaFin);
+    movs = filtrarPorInstantes(movs, filtros?.desde, filtros?.hasta);
+    ventas = filtrarPorInstantes(ventas, filtros?.desde, filtros?.hasta);
 
     if (metodoFiltro && metodoFiltro !== "todos") {
       movs = movs.filter((m) => (m.metodoPago || "efectivo") === metodoFiltro);

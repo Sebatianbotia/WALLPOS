@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { ventasService } from "@/services/ventas.service";
+import { conSede } from "@/lib/almacen/rutas";
 
-export async function GET() {
+async function manejarGET() {
   const auth = await requireAuth("ver_ventas");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -15,3 +16,5 @@ export async function GET() {
     return NextResponse.json({ error: "Error al obtener historial." }, { status: 500 });
   }
 }
+
+export const GET = conSede(manejarGET);

@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { domiciliosService } from "@/services/domicilios.service";
 import { PeriodoFiltro } from "@/types";
+import { conSede } from "@/lib/almacen/rutas";
 
 /** GET /api/domicilios → Dinero recaudado por domicilios en un período. */
-export async function GET(request: Request) {
+async function manejarGET(request: Request) {
   const auth = await requireAuth("gestionar_caja");
   if (auth.errorResponse) return auth.errorResponse;
 
@@ -22,3 +23,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Error al obtener los domicilios." }, { status: 500 });
   }
 }
+
+export const GET = conSede(manejarGET);

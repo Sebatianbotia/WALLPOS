@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-server";
 import { acompanantesService } from "@/services/acompanantes.service";
+import { conSede } from "@/lib/almacen/rutas";
 
 // PUT /api/acompanantes/[id] → Actualiza un grupo de acompañantes
-export async function PUT(
+async function manejarPUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -45,7 +46,7 @@ export async function PUT(
 }
 
 // DELETE /api/acompanantes/[id] → Elimina un grupo de acompañantes
-export async function DELETE(
+async function manejarDELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -75,3 +76,6 @@ export async function DELETE(
     );
   }
 }
+
+export const PUT = conSede(manejarPUT);
+export const DELETE = conSede(manejarDELETE);
